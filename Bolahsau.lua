@@ -2,8 +2,8 @@
   auto retry / next, secret boss accept, claim rewards, redeem codes, webhook. UI comes from GUI_Template.lua. ]]
 
 -- version scheme: 2 digits (1.1) = public release, 3 digits (1.0.7) = private build
-local NAME, TITLE, VERSION = "NCL HUB APL", "NCL HUB", "v1.0.60"
--- (v1.0.60: Kaitun bonus hunt Tempest + Flame Swordswoman, trade defaults)
+local NAME, TITLE, VERSION = "NCL HUB APL", "NCL HUB", "v1.0.61"
+-- (v1.0.61: summon x50)
 local DIR = "NCL HUB/APL" -- config folder in the executor workspace
 local SCRIPT_URL = "https://raw.githubusercontent.com/jasson-py/bohahahahasd/main/Bolahsau.lua"
 local DISCORD_INVITE ="https://discord.gg/SuKX7Gc4B4"
@@ -23,7 +23,7 @@ local player = Players.LocalPlayer
 -- CONFIG: every toggle / input / dropdown reads and writes a key here; saved to DIR/config.json (Auto Save)
 local S = {
 	running = false, autoSave = true, uiKey = "RightShift", uiSize = "", censor = true, autoHide = true,
-	autoSummon = false, banner = "Standard", tier = "Normal", summonCount = "10", stopMythic = true, banHeroes = "", skipAnim = true, hideSummon = true,
+	autoSummon = false, banner = "Standard", tier = "Normal", summonCount = "50", stopMythic = true, banHeroes = "", skipAnim = true, hideSummon = true,
 	autoSpeed = true, speed = "2x", autoBattle = true, secretBoss = true, resultAction = "Auto Next",
 	autoplay = false, mode = "Infinite", storyStage = "1", storyDiff = "NORMAL", raidBoss = "", rushId = "", elemKey = "",
 	cfgVer = 1, autoTrade = false, tradeRole = "Send", tradeTo = "", tradeFrom = "", tradeGear = true, tradeHeroes = "", kaitun = false, raidFast = true, autoSellGear = true, autoGear = true, autoTeam = true, slot1 ="(keep)", slot2 = "(keep)", slot3 = "(keep)", slot4 = "(keep)", autoTutorial = true, autoStarter = true, autoLevel = true, autoAwaken = true, awakenHeroes = "", cfgPaste = "", autoFuse = false, antiAfk = true, autoRejoin = true, hookAlerts = true, hookDrops = true, dropMin = "Mythic",
@@ -2123,11 +2123,11 @@ function A.kaitunOnce()
 		if missing then
 			local ban = {}
 			for _, o in ipairs(A.opt.mythic) do if o[1] ~= "Tempest Slime" and o[1] ~= "Masked Flame Swordswoman" then ban[#ban + 1] = o[1] end end
-			S.banner, S.stopMythic, S.banHeroes = "Standard", false, table.concat(ban, ",")
+			S.banner, S.stopMythic, S.banHeroes, S.summonCount = "Standard", false, table.concat(ban, ","), "50"
 			if S.autoSummon then A.bonusOn = true
 			elseif A.bonusOn then A.bonusOn = false; A.bonusRetryAt = os.clock() + 300 -- it stopped itself (out of gems): wait 5 min
 			end
-			if not S.autoSummon and os.clock() > (A.bonusRetryAt or 0) then S.autoSummon = true end
+			if not S.autoSummon and os.clock() > (A.bonusRetryAt or 0) and (tonumber(d.gems) or 0) >= 5000 then S.autoSummon = true end -- x50 costs 5000 gems
 		elseif A.bonusOn or S.banHeroes ~= "" then
 			A.bonusOn, S.autoSummon, S.banHeroes = false, false, ""
 		end
