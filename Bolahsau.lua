@@ -2,8 +2,8 @@
   auto retry / next, secret boss accept, claim rewards, redeem codes, webhook. UI comes from GUI_Template.lua. ]]
 
 -- version scheme: 2 digits (1.1) = public release, 3 digits (1.0.7) = private build
-local NAME, TITLE, VERSION = "NCL HUB APL", "NCL HUB", "v1.0.51"
--- (v1.0.51: Kaitun Twin Devils first for medals, then Gun Devil)
+local NAME, TITLE, VERSION = "NCL HUB APL", "NCL HUB", "v1.0.52"
+-- (v1.0.52: Kaitun farms Infinite until ready, then raid)
 local DIR = "NCL HUB/APL" -- config folder in the executor workspace
 local SCRIPT_URL = "https://raw.githubusercontent.com/jasson-py/bohahahahasd/main/Bolahsau.lua"
 local DISCORD_INVITE ="https://discord.gg/SuKX7Gc4B4"
@@ -936,7 +936,7 @@ do
 	MakeToggle("Auto Rejoin", "autoRejoin", c)
 end
 do
-	local c = Card(F.kaitunPage, "Kaitun", "ON: get Yuno + Asta, team = Senku / Yuno / Asta / Sukuna, awaken Senku + Sukuna (needs a Legendary+ crest on both), Auto Crest on all four, Auto Hatch pets until a mythic pet drops, then Autoplay goes to Raid: Twin Devils (Normal) until Yuno + Asta have their medals, then Gun Devil.")
+	local c = Card(F.kaitunPage, "Kaitun", "ON: get Yuno + Asta, team = Senku / Yuno / Asta / Sukuna, awaken Senku + Sukuna (needs a Legendary+ crest on both), Auto Crest on all four, Auto Hatch pets until a mythic pet drops, then Autoplay farms Infinite until all that is done, then goes to Raid: Twin Devils (Normal) until Yuno + Asta have their medals, then Gun Devil.")
 	MakeToggle("Kaitun", "kaitun", c)
 end
 do
@@ -2049,7 +2049,7 @@ end)
 -- (starter hunt, team Senku/Yuno/Asta/Sukuna, awaken all four, crest Legendary+ on Senku + Sukuna), and once the four are owned,
 -- Senku + Sukuna are awakened and both wear a Legendary+ crest, it sets Autoplay to Raid / Gun Devil (Normal, difficulty is fixed to
 -- normal in playOnce). WHY: raid wins drop the awakening medals Yuno + Asta need (Defs.MedalBoss = rb_twin for both), and awakening
--- them is already covered by Auto Awaken, so nothing else has to change. Before that it leaves Autoplay alone.
+-- them is already covered by Auto Awaken, so nothing else has to change. Before that it farms Infinite.
 A.KAITUN = { "Stone World Scientist", "Wind Spirit Mage", "Anti-Magic Swordsman", "Cursed King" } -- slot 1-4 = Back L, Back R, Front R, Front L
 function A.kaitunOnce()
 	local UI = A.req(A.Client, "UI")
@@ -2081,7 +2081,16 @@ function A.kaitunOnce()
 	if wantCrest and (tonumber(d.crestTokens) or 0) >= 1 and not S.autoCrest then
 		S.crestHeroes, S.crestRarity, S.autoCrest = "Stone World Scientist,Cursed King,Wind Spirit Mage,Anti-Magic Swordsman", "Legendary", true
 	end
-	if not ready then return "kaitun: building (hunt / crest / awaken)" end
+	if not ready then
+		-- not ready yet: farm Infinite for gems / scrolls / ore (a saved Raid mode from an old config must not run yet)
+		if not (S.autoplay and S.mode == "Infinite") then
+			local wasRaid = S.mode == "Raid"
+			S.autoplay, S.mode = true, "Infinite"
+			if wasRaid then A.invoke("Raid", "leave") end -- leave a raid party, or the server keeps refusing the next mode
+			return "kaitun: farming Infinite (building: hunt / crest / awaken)"
+		end
+		return "kaitun: farming Infinite (building: hunt / crest / awaken)"
+	end
 	-- Twin Devils first: its win drops the Yuno + Asta awakening medals (Defs.MedalBoss = rb_twin). Once both have a medal (or are
 	-- already awakened) Kaitun stays on Gun Devil.
 	local medalsDone = true
