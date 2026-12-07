@@ -2,7 +2,7 @@
   auto retry / next, secret boss accept, claim rewards, redeem codes, webhook. UI comes from GUI_Template.lua. ]]
 
 -- version scheme: 2 digits (1.1) = public release, 3 digits (1.0.7) = private build
-local NAME, TITLE, VERSION = "NCL HUB APL", "NCL HUB", "v1.0.29"
+local NAME, TITLE, VERSION = "NCL HUB APL", "NCL HUB", "v1.0.30"
 local DIR = "NCL HUB/APL" -- config folder in the executor workspace
 local SCRIPT_URL = "https://raw.githubusercontent.com/jasson-py/bohahahahasd/main/Bolahsau.lua"
 local DISCORD_INVITE ="https://discord.gg/SuKX7Gc4B4"
@@ -44,6 +44,8 @@ end
 local function applyConfig(t)
 	if type(t) ~= "table" then return end
 	for k, v in pairs(t) do
+		-- an empty saved webhook must not wipe the built-in default: old configs saved "" before the default existed
+		if k == "webhookUrl" and v == "" and DEFAULT[k] ~= "" then continue end
 		if DEFAULT[k] ~= nil and type(v) == type(DEFAULT[k]) then S[k] = v end
 	end
 end
