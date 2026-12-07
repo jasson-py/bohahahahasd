@@ -2,7 +2,7 @@
   auto retry / next, secret boss accept, claim rewards, redeem codes, webhook. UI comes from GUI_Template.lua. ]]
 
 -- version scheme: 2 digits (1.1) = public release, 3 digits (1.0.7) = private build
-local NAME, TITLE, VERSION = "NCL HUB APL", "NCL HUB", "v1.0.35"
+local NAME, TITLE, VERSION = "NCL HUB APL", "NCL HUB", "v1.0.36"
 local DIR = "NCL HUB/APL" -- config folder in the executor workspace
 local SCRIPT_URL = "https://raw.githubusercontent.com/jasson-py/bohahahahasd/main/Bolahsau.lua"
 local DISCORD_INVITE ="https://discord.gg/SuKX7Gc4B4"
@@ -1697,31 +1697,38 @@ task.spawn(function()
 	end
 end)
 
--- WHAT: keep the team on the four slots picked in the Team/Hero tab. Slot 1-4 = the order of the game's team list (left to right).
--- HOW: a slot set to a hero you own gets that hero; a slot left on (keep) keeps whoever already stands there (or the next free hero of
--- the current team). Nothing is sent when the team already matches, so checking every 3 s costs no server call. The same hero in two
--- slots counts once; a hero you do not own yet is skipped until you get it.
+-- WHAT: keep the team on the four slots picked in the Team/Hero tab, standing where the game draws them.
+-- WHY the map: the game's team list is [Front L, Front R, Back L, Back R] but the screen shows Back L, Back R, Front R, Front L
+-- (left to right), so screen slot 1-4 = list index 3, 4, 2, 1.
+-- HOW: a slot set to a hero you own gets that hero. A slot on (keep), or whose hero you do not own yet, keeps whoever stands there now
+-- (or the next free hero of the team), so the team is always full; once you own the hero the next check (3 s) swaps it in.
+-- Nothing is sent when the team already matches, so checking costs no server call. The same hero in two slots counts once.
+A.SLOT_INDEX = { 3, 4, 2, 1 }
 function A.slotsOnce()
 	local UI = A.req(A.Client, "UI")
 	local d = UI and UI.Data and UI.Data()
 	if not (d and type(d.owned) == "table" and type(d.team) == "table") then return end
 	local size = tonumber(A.Defs.TeamSize) or 4
 	local want, used, cur = {}, {}, d.team
-	for i = 1, size do
-		local k = A.heroKey[S["slot" .. i]]
-		if k and d.owned[k] and not used[k] then want[i] = k; used[k] = true end
+	for v = 1, size do
+		local k = A.heroKey[S["slot" .. v]]
+		local idx = A.SLOT_INDEX[v] or v
+		if k and d.owned[k] and not used[k] then want[idx] = k; used[k] = true end
 	end
 	if not next(want) then return end -- nothing picked: leave the team alone
-	for i = 1, size do
+	for i = 1, size do -- empty positions keep whoever stands there
 		if not want[i] and cur[i] and not used[cur[i]] then want[i] = cur[i]; used[cur[i]] = true end
 	end
-	for i = 1, size do
+	for i = 1, size do -- still empty (that hero was moved to another slot): next free hero of the old team, then any owned hero
 		if not want[i] then
 			for _, k in ipairs(cur) do if not used[k] then want[i] = k; used[k] = true; break end end
 		end
+		if not want[i] then
+			for k in pairs(d.owned) do if A.Defs.Chars[k] and not used[k] then want[i] = k; used[k] = true; break end end
+		end
 	end
 	local team, same = {}, true
-	for i = 1, size do if want[i] then team[#team + 1] = want[i] end end
+	for i = 1, size do team[i] = want[i] end
 	if #team ~= #cur then same = false end
 	for i, k in ipairs(team) do if cur[i] ~= k then same = false end end
 	if same then return end
