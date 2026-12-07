@@ -2,8 +2,8 @@
   auto retry / next, secret boss accept, claim rewards, redeem codes, webhook. UI comes from GUI_Template.lua. ]]
 
 -- version scheme: 2 digits (1.1) = public release, 3 digits (1.0.7) = private build
-local NAME, TITLE, VERSION = "NCL HUB APL", "NCL HUB", "v1.0.61"
--- (v1.0.61: summon x50)
+local NAME, TITLE, VERSION = "NCL HUB APL", "NCL HUB", "v1.0.62"
+-- (v1.0.62: bonus hunt no 5 min wait)
 local DIR = "NCL HUB/APL" -- config folder in the executor workspace
 local SCRIPT_URL = "https://raw.githubusercontent.com/jasson-py/bohahahahasd/main/Bolahsau.lua"
 local DISCORD_INVITE ="https://discord.gg/SuKX7Gc4B4"
@@ -2124,10 +2124,8 @@ function A.kaitunOnce()
 			local ban = {}
 			for _, o in ipairs(A.opt.mythic) do if o[1] ~= "Tempest Slime" and o[1] ~= "Masked Flame Swordswoman" then ban[#ban + 1] = o[1] end end
 			S.banner, S.stopMythic, S.banHeroes, S.summonCount = "Standard", false, table.concat(ban, ","), "50"
-			if S.autoSummon then A.bonusOn = true
-			elseif A.bonusOn then A.bonusOn = false; A.bonusRetryAt = os.clock() + 300 -- it stopped itself (out of gems): wait 5 min
-			end
-			if not S.autoSummon and os.clock() > (A.bonusRetryAt or 0) and (tonumber(d.gems) or 0) >= 5000 then S.autoSummon = true end -- x50 costs 5000 gems
+			A.bonusOn = true
+			if not S.autoSummon and (tonumber(d.gems) or 0) >= 5000 then S.autoSummon = true end -- x50 costs 5000 gems; below that it just waits
 		elseif A.bonusOn or S.banHeroes ~= "" then
 			A.bonusOn, S.autoSummon, S.banHeroes = false, false, ""
 		end
