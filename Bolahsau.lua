@@ -2,7 +2,7 @@
   auto retry / next, secret boss accept, claim rewards, redeem codes, webhook. UI comes from GUI_Template.lua. ]]
 
 -- version scheme: 2 digits (1.1) = public release, 3 digits (1.0.7) = private build
-local NAME, TITLE, VERSION = "NCL HUB APL", "NCL HUB", "v1.0.39"
+local NAME, TITLE, VERSION = "NCL HUB APL", "NCL HUB", "v1.0.40"
 local DIR = "NCL HUB/APL" -- config folder in the executor workspace
 local SCRIPT_URL = "https://raw.githubusercontent.com/jasson-py/bohahahahasd/main/Bolahsau.lua"
 local DISCORD_INVITE ="https://discord.gg/SuKX7Gc4B4"
@@ -902,7 +902,7 @@ end
 do
 	local c = Card(homePage, "Auto Summon")
 	MakeToggle("Auto Summon", "autoSummon", c)
-	MakeToggle("Get Yuno / Asta (new account)", "autoStarter", c)
+	MakeToggle("Get Yuno + Asta (new account)", "autoStarter", c)
 	A.segment("Banner", "banner", { { "Standard" }, { "Limited: Clover Rivals" } }, c)
 	A.segment("Luck", "tier", { { "Normal" }, { "Gold" }, { "Diamond" } }, c)
 	A.segment("Amount", "summonCount", { { "1" }, { "10" }, { "50" } }, c)
@@ -1821,17 +1821,22 @@ task.spawn(function()
 	end
 end)
 
--- WHAT: starter hunt for a new account: spam the limited Clover Rivals banner until Yuno (windspirit) or Asta (antimagic) drops,
--- then put that hero in the team. WHY: both are the banner's featured mythics. Does nothing if the account already owns one of them.
+-- WHAT: starter hunt for a new account: spam the limited Clover Rivals banner until BOTH Yuno (windspirit) and Asta (antimagic) are owned,
+-- and put each one in the team as it drops. WHY: they are the banner's two featured mythics. Does nothing once the account owns both.
 -- It waits for the tutorial to finish first (the tutorial gives the starting gems) and pauses 30 s when gems run out.
 A.STARTERS = { "windspirit", "antimagic" }
-function A.starterOwned(d)
-	for _, k in ipairs(A.STARTERS) do if d.owned and d.owned[k] then return k end end
+function A.starterOwnedAll(d)
+	for _, k in ipairs(A.STARTERS) do if not (d.owned and d.owned[k] ~= nil) then return false end end
+	return true
 end
-function A.starterEquip(key, d)
+-- the owned starters go to the front of the team, the rest of the old team fills what is left
+function A.starterEquip(d)
 	local size = tonumber(A.Defs.TeamSize) or 4
-	local team = { key }
-	for _, k in ipairs(d.team or {}) do if k ~= key and #team < size then team[#team + 1] = k end end
+	local team, used = {}, {}
+	for _, k in ipairs(A.STARTERS) do
+		if d.owned and d.owned[k] ~= nil and #team < size then team[#team + 1] = k; used[k] = true end
+	end
+	for _, k in ipairs(d.team or {}) do if not used[k] and #team < size then team[#team + 1] = k; used[k] = true end end
 	A.fire("SetTeam", team)
 	d.team = table.clone(team)
 	if type(d.teams) == "table" then d.teams[d.teamSlot or 1] = table.clone(team) end
@@ -1840,11 +1845,7 @@ function A.starterOnce()
 	local UI = A.req(A.Client, "UI")
 	local d = UI and UI.Data and UI.Data()
 	if not (d and type(d.owned) == "table") or (tonumber(d.tut) or 0) < 2 then return 3, "starter: waiting for account data / tutorial" end
-	if A.starterOwned(d) then
-		if not A.starterDone then A.starterDone = true; A.starterEquip(A.starterOwned(d), d) end
-		return 10
-	end
-	A.starterDone = nil
+	if A.starterOwnedAll(d) then return 10 end
 	local res = A.invoke("Roll", 10, "cloverrivals", nil, nil, "normal")
 	if not res then return 5, "starter: no reply" end
 	if not res.ok then
@@ -1853,15 +1854,20 @@ function A.starterOnce()
 		if res.shop or msg:find("not enough", 1, true) or msg:find("gems", 1, true) then return 30, "starter: out of gems, retry in 30 s" end
 		return 5, "starter: " .. msg
 	end
+	local got
 	for _, p in ipairs(res.results or {}) do
 		if table.find(A.STARTERS, p.key) then
 			local char = A.Defs.Chars and A.Defs.Chars[p.key]
-			d.owned[p.key] = d.owned[p.key] or true -- local copy, so the next loop sees it before the server data refreshes
-			A.starterDone = true
-			A.starterEquip(p.key, d)
-			task.spawn(A.hook, "", { A.hitEmbed(p, char, false, 4) })
-			return 10, "starter: got " .. tostring(char and char.name or p.key) .. ", equipped"
+			if d.owned[p.key] == nil then
+				d.owned[p.key] = true -- local copy, so the next loop sees it before the server data refreshes
+				got = (got and got .. " + " or "") .. tostring(char and char.name or p.key)
+				task.spawn(A.hook, "", { A.hitEmbed(p, char, false, 4) })
+			end
 		end
+	end
+	if got then
+		A.starterEquip(d)
+		return 3, "starter: got " .. got .. (A.starterOwnedAll(d) and ", both done" or ", still need the other") .. ", equipped"
 	end
 	return tonumber(A.Defs.SummonGap) or 1, "starter: no Yuno/Asta yet"
 end
