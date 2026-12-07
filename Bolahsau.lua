@@ -2,7 +2,7 @@
   auto retry / next, secret boss accept, claim rewards, redeem codes, webhook. UI comes from GUI_Template.lua. ]]
 
 -- version scheme: 2 digits (1.1) = public release, 3 digits (1.0.7) = private build
-local NAME, TITLE, VERSION = "NCL HUB APL", "NCL HUB", "v1.0.32"
+local NAME, TITLE, VERSION = "NCL HUB APL", "NCL HUB", "v1.0.33"
 local DIR = "NCL HUB/APL" -- config folder in the executor workspace
 local SCRIPT_URL = "https://raw.githubusercontent.com/jasson-py/bohahahahasd/main/Bolahsau.lua"
 local DISCORD_INVITE ="https://discord.gg/SuKX7Gc4B4"
@@ -1863,17 +1863,18 @@ task.spawn(function()
 			pcall(function()
 				local UI = A.req(A.Client, "UI")
 				local d = UI and UI.Data and UI.Data()
-				if d and d.offline then
+				-- the window itself is the trigger: the game's data entry can be gone while the popup is still on screen
+				local pg = game:GetService("Players").LocalPlayer:FindFirstChild("PlayerGui")
+				local win = pg and pg:FindFirstChild("Offline", true) -- the window UIKit.window("Offline") made
+				if (win and win:IsA("GuiObject") and win.Visible) or (d and d.offline) then
 					local r = A.invoke("Claim", "offline")
-					d.offline = nil
-					local pg = game:GetService("Players").LocalPlayer:FindFirstChild("PlayerGui")
-					local win = pg and pg:FindFirstChild("Offline", true) -- the window UIKit.window("Offline") made
+					if d then d.offline = nil end
 					if win then win:Destroy() end
 					log("welcome back claimed" .. (r and r.ok and "" or (": " .. tostring(r and r.msg or "no reply"))))
 				end
 			end)
 		end
-		task.wait(2)
+		task.wait(1)
 	end
 end)
 
