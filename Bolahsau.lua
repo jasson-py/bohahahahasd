@@ -2,7 +2,7 @@
   auto retry / next, secret boss accept, claim rewards, redeem codes, webhook. UI comes from GUI_Template.lua. ]]
 
 -- version scheme: 2 digits (1.1) = public release, 3 digits (1.0.7) = private build
-local NAME, TITLE, VERSION = "NCL HUB APL", "NCL HUB", "v1.0.28"
+local NAME, TITLE, VERSION = "NCL HUB APL", "NCL HUB", "v1.0.29"
 local DIR = "NCL HUB/APL" -- config folder in the executor workspace
 local SCRIPT_URL = "https://raw.githubusercontent.com/jasson-py/bohahahahasd/main/Bolahsau.lua"
 local DISCORD_INVITE ="https://discord.gg/SuKX7Gc4B4"
@@ -25,7 +25,7 @@ local S = {
 	autoSummon = false, banner = "Standard", tier = "Normal", summonCount = "10", stopMythic = true, banHeroes = "", skipAnim = true, hideSummon = true,
 	autoSpeed = true, speed = "2x", autoBattle = true, secretBoss = true, resultAction = "Auto Next",
 	autoplay = false, mode = "Infinite", storyStage = "1", storyDiff = "NORMAL", raidBoss = "", rushId = "", elemKey = "",
-	autoTeam = true, autoTutorial = true, autoStarter = true, autoFuse = false, antiAfk = true, autoRejoin = true, hookAlerts = true, hookDrops = true, dropMin = "Mythic",
+	autoTeam = true, autoTutorial = true, autoStarter = true, cfgPaste = "", autoFuse = false, antiAfk = true, autoRejoin = true, hookAlerts = true, hookDrops = true, dropMin = "Mythic",
 	autoHatch = false, hatchCount = "10", autoSell = false, sellRarity = "Rare,Epic",
 	autoApply = true, autoCrest = false, crestHero = "", crestRarity = "Mythic",
 	autoClaim = true, autoIndex = true, autoRedeem = true, codes = "",
@@ -1028,6 +1028,34 @@ do
 	pair(c, { "Auto Hide", "autoHide" }, { "Censor Username", "censor" })
 	local reset = MakeButton("Reset Window Size", T.accent, MakeRow(c, 38)); reset.Size = rowSize(1); reset.Font = Enum.Font.GothamBold
 	reset.MouseButton1Click:Connect(function() if F.resetSize then F.resetSize() end end)
+end
+-- WHAT: copy all settings as one line of text (Export) and load them back from pasted text (Import), e.g. to move a setup to another account.
+-- The webhook URL and ping id are left out of the export so a shared config does not leak them; the account's own values stay when importing.
+do
+	local c = Card(setPage, "Config", "Export copies your settings to the clipboard. Paste a config below and press Import to load it.")
+	MakeInput("Paste config here", "cfgPaste", c)
+	local row = MakeRow(c, 38)
+	local ex = MakeButton("Export (copy)", T.accent, row); ex.Size = rowSize(2); ex.Font = Enum.Font.GothamBold
+	local im = MakeButton("Import", T.accent, row); im.Size = rowSize(2); im.Font = Enum.Font.GothamBold
+	local function flash(b, txt, old) b.Text = txt; task.delay(1.5, function() b.Text = old end) end
+	ex.MouseButton1Click:Connect(function()
+		local t = HttpService:JSONDecode(HttpService:JSONEncode(S))
+		t.running, t.webhookUrl, t.pingId, t.cfgPaste = nil, nil, nil, nil
+		if setclipboard then setclipboard(HttpService:JSONEncode(t)) end
+		flash(ex, setclipboard and "Copied!" or "No clipboard", "Export (copy)")
+	end)
+	im.MouseButton1Click:Connect(function()
+		local ok, t = pcall(HttpService.JSONDecode, HttpService, S.cfgPaste)
+		if not ok or type(t) ~= "table" then return flash(im, "Bad config", "Import") end
+		t.webhookUrl, t.pingId, t.cfgPaste, t.running = nil, nil, nil, nil
+		applyConfig(t)
+		S.autoSummon, S.autoCrest = false, false -- spend gems / tokens, so a config never switches them on by itself
+		if S.banner ~= "Standard" then S.banner = "Limited: Clover Rivals" end
+		S.cfgPaste = ""
+		refresh()
+		saveConfig()
+		flash(im, "Imported", "Import")
+	end)
 end
 
 
