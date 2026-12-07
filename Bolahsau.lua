@@ -2,8 +2,8 @@
   auto retry / next, secret boss accept, claim rewards, redeem codes, webhook. UI comes from GUI_Template.lua. ]]
 
 -- version scheme: 2 digits (1.1) = public release, 3 digits (1.0.7) = private build
-local NAME, TITLE, VERSION = "NCL HUB APL", "NCL HUB", "v1.0.56"
--- (v1.0.56: Kaitun needs hero levels before raid)
+local NAME, TITLE, VERSION = "NCL HUB APL", "NCL HUB", "v1.0.57"
+-- (v1.0.57: Kaitun latches ready, no Infinite/Raid flip-flop)
 local DIR = "NCL HUB/APL" -- config folder in the executor workspace
 local SCRIPT_URL = "https://raw.githubusercontent.com/jasson-py/bohahahahasd/main/Bolahsau.lua"
 local DISCORD_INVITE ="https://discord.gg/SuKX7Gc4B4"
@@ -2095,6 +2095,10 @@ function A.kaitunOnce()
 	if wantCrest and (tonumber(d.crestTokens) or 0) >= 1 and not S.autoCrest then
 		S.crestHeroes, S.crestRarity, S.autoCrest = "Stone World Scientist,Golden Gangstar,Wind Spirit Mage,Anti-Magic Swordsman", "Legendary", true
 	end
+	-- latch: once ready was reached it stays ready until the script is reloaded. The account data flickers (a field is missing for a
+	-- moment after a sync), and without this one bad read sent Kaitun back to Infinite and out of the raid it was running.
+	if ready then A.kaitunLatch = true end
+	if A.kaitunLatch then ready = true end
 	if not ready then
 		-- not ready yet: farm Infinite for gems / scrolls / ore (a saved Raid mode from an old config must not run yet)
 		S.autoplay, S.mode = true, "Infinite"
@@ -2113,8 +2117,9 @@ function A.kaitunOnce()
 	for _, k in ipairs(A.STARTERS) do
 		if not ((d.evo and d.evo[k]) or (tonumber(d.medals and d.medals[k]) or 0) >= 1) then medalsDone = false end
 	end
+	if medalsDone then A.kaitunMedals = true end -- same latch: medals consumed by an awaken must not send it back to Twin Devils
 	local want, label = "raid_gun", "Gun Devil"
-	if not medalsDone then want, label = "rb_twin", "Twin Devils (medals)" end
+	if not (medalsDone or A.kaitunMedals) then want, label = "rb_twin", "Twin Devils (medals)" end
 	local boss
 	for _, o in ipairs(A.opt.raid) do if o[1] == want then boss = o[1]; break end end
 	if not boss then return "kaitun: raid " .. label .. " not found" end
