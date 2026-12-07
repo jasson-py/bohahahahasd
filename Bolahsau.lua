@@ -2,7 +2,7 @@
   auto retry / next, secret boss accept, claim rewards, redeem codes, webhook. UI comes from GUI_Template.lua. ]]
 
 -- version scheme: 2 digits (1.1) = public release, 3 digits (1.0.7) = private build
-local NAME, TITLE, VERSION = "NCL HUB APL", "NCL HUB", "v1.0.38"
+local NAME, TITLE, VERSION = "NCL HUB APL", "NCL HUB", "v1.0.39"
 local DIR = "NCL HUB/APL" -- config folder in the executor workspace
 local SCRIPT_URL = "https://raw.githubusercontent.com/jasson-py/bohahahahasd/main/Bolahsau.lua"
 local DISCORD_INVITE ="https://discord.gg/SuKX7Gc4B4"
@@ -27,7 +27,7 @@ local S = {
 	autoplay = false, mode = "Infinite", storyStage = "1", storyDiff = "NORMAL", raidBoss = "", rushId = "", elemKey = "",
 	autoTeam = true, slot1 = "(keep)", slot2 = "(keep)", slot3 = "(keep)", slot4 = "(keep)", autoTutorial = true, autoStarter = true, autoLevel = true, autoAwaken = true, awakenHeroes = "", cfgPaste = "", autoFuse = false, antiAfk = true, autoRejoin = true, hookAlerts = true, hookDrops = true, dropMin = "Mythic",
 	autoHatch = false, hatchCount = "10", autoSell = false, sellRarity = "Rare,Epic",
-	autoApply = true, autoCrest = false, crestHero = "", crestRarity = "Mythic",
+	autoApply = true, autoCrest = false, crestHeroes = "", crestRarity = "Mythic",
 	autoClaim = true, autoIndex = true, autoRedeem = true, codes = "",
 	webhookUrl = "https://discord.com/api/webhooks/1248284574719410200/ULLbGj9g-V6CXgsBFKIax5XJFEr2itCGKzuZOfCY_zPb2HKDLRS0CZ-gd0FV6l2fIXE8", pingId = "", hookMythic = true, hookSecret = true,
 }
@@ -953,23 +953,12 @@ do
 	MakeToggle("Auto Level Up (team, XP scrolls)", "autoLevel", c)
 end
 do
-	-- hero list = the heroes you own right now (reload the script after unlocking new ones)
-	local UI = A.req(A.Client, "UI")
-	local d = UI and UI.Data and UI.Data()
-	local heroes = {}
-	A.crestKey = {} -- hero name -> key, read by A.crestOnce
-	for key in pairs(d and d.owned or {}) do
-		local ch = A.Defs.Chars and A.Defs.Chars[key]
-		if ch and ch.name then heroes[#heroes + 1] = { ch.name, "" }; A.crestKey[ch.name] = key end
-	end
-	table.sort(heroes, function(a, b) return a[1] < b[1] end)
-	if S.crestHero == "" and heroes[1] then S.crestHero = heroes[1][1] end
 	local rars = {}
 	local Crests = A.req(A.Shared, "Crests")
 	for i, r in ipairs(Crests and Crests.Rarities or {}) do if i > 1 then rars[#rars + 1] = { r.name, "" } end end
-	local c = Card(homePage, "Auto Crest", "Rolls crests (1 token each) on this hero until the wanted rarity or better drops, equips it if it beats the old one, then switches itself off.")
+	local c = Card(homePage, "Auto Crest", "Rolls crests (1 token each) only on heroes that have no crest yet or one below the wanted rarity. A hero that already has that rarity or better is skipped. Switches itself off when every hero is done or tokens run out.")
 	MakeToggle("Auto Crest", "autoCrest", c)
-	MakeDropdown("Hero", "crestHero", heroes, c)
+	MakeMultiDropdown("Heroes (none = team)", "crestHeroes", A.opt.heroPick, c)
 	MakeDropdown("Stop at", "crestRarity", rars, c)
 end
 do
@@ -1491,28 +1480,47 @@ function A.applyDupes()
 	return n
 end
 
--- WHAT: roll crests on the chosen hero until one of the wanted rarity (or better) drops, keep the better one, then switch off.
--- HOW: Crest "auto" = one roll per call (1 token). Reply res.hit = reached the target, res.out = no tokens left,
--- res.pending/res.old = the hero already wears a crest, so the new one waits for "replace" (equip new) or "keep" (keep old).
+-- WHAT: roll crests on the picked heroes (none picked = the team) that still need one, until each has the wanted rarity or better.
+-- HOW: data field `crests[hero]` = the crest id the hero wears, Crests.Defs[id].r = its rarity index. A hero with no crest, or one
+-- below the wanted rarity, is rolled; a hero at or above it is skipped. Crest "auto" = one roll per call (1 token). Reply res.hit =
+-- reached the target, res.out = no tokens left, res.pending/res.old = the hero already wears a crest, so the new one waits for
+-- "replace" (equip new) or "keep" (keep old). When no hero is left to roll, or tokens run out, Auto Crest switches itself off.
 function A.crestOnce()
-	local key = A.crestKey[S.crestHero]
+	local UI = A.req(A.Client, "UI")
+	local d = UI and UI.Data and UI.Data()
 	local Crests = A.req(A.Shared, "Crests")
 	local want
 	for i, r in ipairs(Crests and Crests.Rarities or {}) do if r.name == S.crestRarity then want = i end end
-	if not (key and want) then S.autoCrest = false; return 1, "crest: pick a hero first" end
+	if not (d and Crests and want and type(d.owned) == "table") then S.autoCrest = false; return 1, "crest: no data" end
+	local keys = {}
+	if S.crestHeroes == "" then
+		for _, k in ipairs(d.team or {}) do keys[#keys + 1] = k end
+	else
+		for nm in tostring(S.crestHeroes):gmatch("[^,]+") do keys[#keys + 1] = A.heroKey[nm] end
+	end
+	local key
+	for _, k in ipairs(keys) do
+		if d.owned[k] ~= nil then
+			local cur = d.crests and d.crests[k] and Crests.Defs[d.crests[k]]
+			if not (cur and cur.r >= want) then key = k; break end
+		end
+	end
+	if not key then S.autoCrest = false; return 1, "crest: every hero already has " .. S.crestRarity .. " or better" end
+	local nm = A.heroName[key] or (A.Defs.Chars[key] and A.Defs.Chars[key].name) or key
 	local r = A.invoke("Crest", "auto", { key, want })
 	local res = r and r.ok and r.res
 	if not res then S.autoCrest = false; return 1, "crest: " .. tostring(r and r.msg or "no reply") end
 	if res.hit then
 		local new, old = Crests.Defs[res.crest], res.old and Crests.Defs[res.old]
-		if res.pending then A.invoke("Crest", (not old or new.r > old.r) and "replace" or "keep") end
-		S.autoCrest = false
-		return 1, "crest: got " .. tostring(new and new.name)
+		local better = not old or new.r > old.r
+		if res.pending then A.invoke("Crest", better and "replace" or "keep") end
+		d.crests = d.crests or {}
+		if better or not res.pending then d.crests[key] = res.crest end -- local copy, so the next pass skips this hero
+		return 0.3, "crest: " .. nm .. " got " .. tostring(new and new.name)
 	end
 	if res.out then S.autoCrest = false; A.alert("notokens", "Auto Crest stopped: out of crest tokens"); return 1, "crest: out of tokens" end
-	return 0.3, "crest: rolling " .. tostring(S.crestHero)
+	return 0.3, "crest: rolling " .. nm
 end
-
 -- WHAT: hatch eggs (Pet "hatch", n) and optionally sell the new pets right away (Pet "sellmany", {ids}).
 -- HOW: the reply lists every new pet { id, key, stars, shiny, new } plus the eggs left and the id of the equipped pet. The local
 -- Data() bag is not updated by this path, so the sell list comes from the reply, never from the bag.
@@ -1955,6 +1963,7 @@ function A.awakenOnce()
 				local r = A.invoke("Evolve", key)
 				if r and r.ok then
 					d.evo = d.evo or {}; d.evo[key] = true
+					A.lvBlocked[key] = nil -- the level cap just went from 60 to 80, let Auto Level Up try this hero again
 					task.spawn(A.hook, "", { { title = "✨ Awakened: " .. name, color = 0xF1C40F, fields = { { name = "Account", value = A.acctText(), inline = true } },
 						footer = { text = "NCL HUB • Anime Pixel Legends" }, timestamp = DateTime.now():ToIsoDate() } })
 					return "awakened " .. name
