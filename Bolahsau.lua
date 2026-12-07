@@ -2,7 +2,7 @@
   auto retry / next, secret boss accept, claim rewards, redeem codes, webhook. UI comes from GUI_Template.lua. ]]
 
 -- version scheme: 2 digits (1.1) = public release, 3 digits (1.0.7) = private build
-local NAME, TITLE, VERSION = "NCL HUB APL", "NCL HUB", "v1.0.36"
+local NAME, TITLE, VERSION = "NCL HUB APL", "NCL HUB", "v1.0.37"
 local DIR = "NCL HUB/APL" -- config folder in the executor workspace
 local SCRIPT_URL = "https://raw.githubusercontent.com/jasson-py/bohahahahasd/main/Bolahsau.lua"
 local DISCORD_INVITE ="https://discord.gg/SuKX7Gc4B4"
@@ -1178,7 +1178,7 @@ end
 
 -- WHAT: the logo shows as the small icon next to "NCL HUB" at the top of the first embed (Discord only accepts an uploaded
 -- file as an embed icon, not as the webhook avatar), so the message goes out as multipart with the PNG attached.
-function A.hook(text, embeds)
+function A.hook(text, embeds, everyone)
 	if S.webhookUrl == "" or not request then return end
 	-- set the webhook's own avatar + name once per URL, so every message shows the NCL HUB logo like a normal server bot
 	-- (Discord keeps it on the webhook; PATCH on the webhook URL needs no login)
@@ -1218,8 +1218,8 @@ function A.hook(text, embeds)
 		embeds[#embeds].footer = embeds[#embeds].footer or { text = "NCL HUB  |  Anime Pixel Legends", icon_url = "attachment://logo.png" }
 	end
 	local json = HttpService:JSONEncode({
-		content = ping .. (text or ""), embeds = embeds,
-		allowed_mentions = { parse = { "users" } },
+		content = (everyone and "@everyone " or "") .. ping .. (text or ""), embeds = embeds,
+		allowed_mentions = { parse = everyone and { "users", "everyone" } or { "users" } }, -- @everyone only on a secret pull / drop
 	})
 	local headers, body = { ["Content-Type"] = "application/json" }, json
 	local okLogo, png = pcall(A.logo)
@@ -1373,7 +1373,7 @@ function A.summonOnce()
 		end
 		return 5, "summon: " .. msg
 	end
-	local best, embeds = 0, {}
+	local best, embeds, gotSecret = 0, {}, false
 	A.pulls += #(res.results or {})
 	for _, p in ipairs(res.results or {}) do
 		local char = A.Defs.Chars and A.Defs.Chars[p.key]
@@ -1382,11 +1382,12 @@ function A.summonOnce()
 		A.record(p, char, secret, rarity)
 		best = math.max(best, secret and 5 or rarity)
 		-- rarity 4 = mythic in the banner code; secret is checked on its own
+		if secret and S.hookSecret then gotSecret = true end
 		if (secret and S.hookSecret) or (not secret and rarity >= 4 and S.hookMythic) then
 			if #embeds < 10 then embeds[#embeds + 1] = A.hitEmbed(p, char, secret, rarity) end -- Discord allows 10 embeds per message
 		end
 	end
-	if #embeds > 0 then task.spawn(A.hook, "", embeds) end -- one message per pull batch, so a x50 does not spam
+	if #embeds > 0 then task.spawn(A.hook, "", embeds, gotSecret) end -- one message per pull batch, so a x50 does not spam; a secret pings @everyone
 	if S.stopMythic and best >= 4 then A.stop("Got a mythic") end -- best 4 = mythic, 5 = secret
 	-- the server waits longer after a x50 pull (SummonGapBig), so wait the same here
 	local count = tonumber(S.summonCount) or 10
@@ -1616,6 +1617,31 @@ for _, m in ipairs({ { "StoryUI", "Story" }, { "BossRushUI", "Boss Rush" }, { "E
 			return orig(r, ...)
 		end
 		A.wrapped[#A.wrapped + 1] = function() mod.OnEnd = orig end
+	end
+end
+-- WHAT: a Secret Fighter that comes from anywhere (stage / boss drop, not only a summon) makes the game show its "SECRET FIGHTER!" popup
+-- through UI.SecretGot(key, count). Wrapping it sends the Discord card with an @everyone ping. The original runs right after, so the
+-- popup still shows. Summon pulls are already covered in summonOnce.
+function A.secretGot(key, n)
+	if not S.hookSecret then return end
+	local char = A.Defs.Chars and A.Defs.Chars[key]
+	local img = A.imageUrl(key)
+	task.spawn(A.hook, "", { {
+		title = "🔮 SECRET FIGHTER: " .. (char and char.name or tostring(key)), color = 0xFF4DD2,
+		description = "It is in your bag. Not used automatically, open it yourself.",
+		fields = { { name = "Account", value = A.acctText(), inline = true }, { name = "Copies", value = "x" .. tostring(n or 1), inline = true } },
+		thumbnail = img and { url = img } or nil,
+		footer = { text = "NCL HUB • Anime Pixel Legends" }, timestamp = DateTime.now():ToIsoDate() } }, true)
+end
+do
+	local UIm = A.req(A.Client, "UI")
+	if UIm and type(UIm.SecretGot) == "function" then
+		local orig = UIm.SecretGot
+		UIm.SecretGot = function(key, n, ...)
+			pcall(A.secretGot, key, n)
+			return orig(key, n, ...)
+		end
+		A.wrapped[#A.wrapped + 1] = function() UIm.SecretGot = orig end
 	end
 end
 
