@@ -2,7 +2,7 @@
   auto retry / next, secret boss accept, claim rewards, redeem codes, webhook. UI comes from GUI_Template.lua. ]]
 
 -- version scheme: 2 digits (1.1) = public release, 3 digits (1.0.7) = private build
-local NAME, TITLE, VERSION = "NCL HUB APL", "NCL HUB", "v1.0.33"
+local NAME, TITLE, VERSION = "NCL HUB APL", "NCL HUB", "v1.0.35"
 local DIR = "NCL HUB/APL" -- config folder in the executor workspace
 local SCRIPT_URL = "https://raw.githubusercontent.com/jasson-py/bohahahahasd/main/Bolahsau.lua"
 local DISCORD_INVITE ="https://discord.gg/SuKX7Gc4B4"
@@ -25,7 +25,7 @@ local S = {
 	autoSummon = false, banner = "Standard", tier = "Normal", summonCount = "10", stopMythic = true, banHeroes = "", skipAnim = true, hideSummon = true,
 	autoSpeed = true, speed = "2x", autoBattle = true, secretBoss = true, resultAction = "Auto Next",
 	autoplay = false, mode = "Infinite", storyStage = "1", storyDiff = "NORMAL", raidBoss = "", rushId = "", elemKey = "",
-	autoTeam = true, autoTutorial = true, autoStarter = true, autoLevel = true, cfgPaste = "", autoFuse = false, antiAfk = true, autoRejoin = true, hookAlerts = true, hookDrops = true, dropMin = "Mythic",
+	autoTeam = true, slot1 = "(keep)", slot2 = "(keep)", slot3 = "(keep)", slot4 = "(keep)", autoTutorial = true, autoStarter = true, autoLevel = true, cfgPaste = "", autoFuse = false, antiAfk = true, autoRejoin = true, hookAlerts = true, hookDrops = true, dropMin = "Mythic",
 	autoHatch = false, hatchCount = "10", autoSell = false, sellRarity = "Rare,Epic",
 	autoApply = true, autoCrest = false, crestHero = "", crestRarity = "Mythic",
 	autoClaim = true, autoIndex = true, autoRedeem = true, codes = "",
@@ -520,6 +520,7 @@ local rewardPage = createPage("Rewards", "Claim rewards and redeem codes.")
 local petPage = createPage("Pets", "Hatch eggs and sell pets you do not need.")
 local hookPage = createPage("Webhook", "Discord ping for mythic / secret pulls.")
 local setPage = createPage("Setting", "Config, keybind and script control.")
+F.teamPage = createPage("Team/Hero", "Pick which hero stands in each of the 4 team slots.")
 
 -- SIDEBAR
 local sidebar = Instance.new("Frame")
@@ -668,6 +669,7 @@ end
 createTab("Summon", homePage)
 createTab("Autoplay", playPage)
 createTab("Game", gamePage)
+createTab("Team/Hero", F.teamPage)
 createTab("Rewards", rewardPage)
 createTab("Pets", petPage)
 createTab("Webhook", hookPage)
@@ -831,6 +833,13 @@ for _, key in ipairs(A.Defs.FeaturedPool and A.Defs.FeaturedPool.keys or {}) do
 	A.heroName[key] = nm
 end
 table.sort(A.opt.mythic, function(a, b) return a[1] < b[1] end)
+-- WHAT: every hero name for the Team/Hero slot pickers, "(keep)" first (= leave that slot as it is).
+A.opt.hero, A.heroKey = {}, {} -- heroKey: hero name -> key, used by the slot loop
+for key, c in pairs(A.Defs.Chars or {}) do
+	if c.name and not A.heroKey[c.name] then A.heroKey[c.name] = key; A.opt.hero[#A.opt.hero + 1] = { c.name, "" } end
+end
+table.sort(A.opt.hero, function(a, b) return a[1] < b[1] end)
+table.insert(A.opt.hero, 1, { "(keep)", "" })
 if #A.opt.diff == 0 then A.opt.diff = { { "NORMAL", "" }, { "HARD", "" } } end
 if S.raidBoss == "" and A.opt.raid[1] then S.raidBoss = A.opt.raid[1][1] end
 if S.rushId == "" and A.opt.rush[1] then S.rushId = A.opt.rush[1][1] end
@@ -921,8 +930,12 @@ do
 	MakeToggle("Auto Rejoin", "autoRejoin", c)
 end
 do
-	local c = Card(gamePage, "Team", "Every 2 minutes picks the strongest 4 heroes (team-up bonuses counted) and equips them. Only changes the team if it is at least 1% stronger.")
-	MakeToggle("Auto Equip Best Team", "autoTeam", c)
+	local c = Card(F.teamPage, "Team Slots", "Left to right = Slot 1-4 in the game. Pick a hero per slot and the script keeps the team on them (only heroes you own). (keep) leaves that slot alone.")
+	MakeToggle("Auto Equip Team Slots", "autoTeam", c)
+	MakeDropdown("Slot 1 (Back L)", "slot1", A.opt.hero, c)
+	MakeDropdown("Slot 2 (Back R)", "slot2", A.opt.hero, c)
+	MakeDropdown("Slot 3 (Front R)", "slot3", A.opt.hero, c)
+	MakeDropdown("Slot 4 (Front L)", "slot4", A.opt.hero, c)
 end
 do
 	local c = Card(gamePage, "New Account", "On a fresh account: takes the free x10 summon and finishes the tutorial (+500 gems) by itself. Does nothing once the tutorial is done.")
@@ -1684,84 +1697,49 @@ task.spawn(function()
 	end
 end)
 
--- WHAT: pick the strongest team of Defs.TeamSize heroes, team-ups included, and equip it (SetTeam, list of hero keys).
--- HOW: score = the game's own Meta.TeamPower on a team, which already counts every team-up pair bonus and gear / pets / crests.
--- Trying every combination of all owned heroes is too many, so the candidates are: the 10 strongest heroes on their own plus every
--- member of a team-up whose heroes you all own (a pair bonus can beat a stronger solo hero). All 4-hero combinations of those are scored.
--- The team is only changed when the best one is at least 1% stronger, so it does not flip-flop.
-function A.bestTeam()
-	local Meta, Passives = A.req(A.Shared, "Meta"), A.req(A.Shared, "Passives")
+-- WHAT: keep the team on the four slots picked in the Team/Hero tab. Slot 1-4 = the order of the game's team list (left to right).
+-- HOW: a slot set to a hero you own gets that hero; a slot left on (keep) keeps whoever already stands there (or the next free hero of
+-- the current team). Nothing is sent when the team already matches, so checking every 3 s costs no server call. The same hero in two
+-- slots counts once; a hero you do not own yet is skipped until you get it.
+function A.slotsOnce()
 	local UI = A.req(A.Client, "UI")
 	local d = UI and UI.Data and UI.Data()
-	if not (Meta and d and type(d.owned) == "table") then return nil, "team: no data" end
+	if not (d and type(d.owned) == "table" and type(d.team) == "table") then return end
 	local size = tonumber(A.Defs.TeamSize) or 4
-	local heroes = {}
-	for key in pairs(d.owned) do if A.Defs.Chars and A.Defs.Chars[key] then heroes[#heroes + 1] = key end end
-	if #heroes == 0 then return nil, "team: no heroes" end
-	-- the game's Meta requires other modules inside TeamPower; from the executor's identity that throws "Cannot require a
-	-- non-RobloxScript module", so the call runs at the identity of a normal game script (2) and the old one is put back after
-	local function power(team)
-		local old = getthreadidentity and getthreadidentity() or 8
-		if setthreadidentity then setthreadidentity(2) end
-		local ok, p = pcall(Meta.TeamPower, setmetatable({ team = team }, { __index = d }))
-		if setthreadidentity then setthreadidentity(old) end
-		return ok and p or 0
+	local want, used, cur = {}, {}, d.team
+	for i = 1, size do
+		local k = A.heroKey[S["slot" .. i]]
+		if k and d.owned[k] and not used[k] then want[i] = k; used[k] = true end
 	end
-	local single = {}
-	for _, k in ipairs(heroes) do single[k] = power({ k }) end
-	table.sort(heroes, function(a, b) return single[a] > single[b] end)
-	local cand, seen = {}, {}
-	local function add(k) if not seen[k] then seen[k] = true; cand[#cand + 1] = k end end
-	for i = 1, math.min(10, #heroes) do add(heroes[i]) end
-	for _, tu in ipairs(Passives and Passives.TeamUps or {}) do
-		local all = true
-		for _, k in ipairs(tu.keys) do if not (d.owned[k] and A.Defs.Chars and A.Defs.Chars[k]) then all = false end end
-		if all then for _, k in ipairs(tu.keys) do add(k) end end
+	if not next(want) then return end -- nothing picked: leave the team alone
+	for i = 1, size do
+		if not want[i] and cur[i] and not used[cur[i]] then want[i] = cur[i]; used[cur[i]] = true end
 	end
-	local best, bestP, pick, evals = nil, -1, {}, 0
-	local function rec(from, depth)
-		if depth > size or from > #cand then
-			if #pick == math.min(size, #cand) then
-				local p = power(pick)
-				evals += 1
-				if evals % 40 == 0 then task.wait() end -- keep the game responsive
-				if p > bestP then bestP, best = p, table.clone(pick) end
-			end
-			return
-		end
-		for i = from, #cand do
-			pick[#pick + 1] = cand[i]
-			rec(i + 1, depth + 1)
-			pick[#pick] = nil
+	for i = 1, size do
+		if not want[i] then
+			for _, k in ipairs(cur) do if not used[k] then want[i] = k; used[k] = true; break end end
 		end
 	end
-	rec(1, 1)
-	if not best then return nil, "team: nothing to pick" end
-	local cur = power(table.clone(d.team or {}))
-	return best, ("team: best %d vs current %d"):format(bestP, cur), bestP > cur * 1.01
-end
-function A.equipBestTeam()
-	local best, msg, better = A.bestTeam()
-	if best and better then
-		A.fire("SetTeam", best)
-		local UI = A.req(A.Client, "UI")
-		local d = UI.Data()
-		d.team = table.clone(best)
-		if type(d.teams) == "table" then d.teams[d.teamSlot or 1] = table.clone(best) end
-		local names = {}
-		for _, k in ipairs(best) do names[#names + 1] = A.heroName[k] or (A.Defs.Chars[k] and A.Defs.Chars[k].name) or k end
-		return "team set: " .. table.concat(names, ", ")
-	end
-	return msg
+	local team, same = {}, true
+	for i = 1, size do if want[i] then team[#team + 1] = want[i] end end
+	if #team ~= #cur then same = false end
+	for i, k in ipairs(team) do if cur[i] ~= k then same = false end end
+	if same then return end
+	A.fire("SetTeam", team)
+	d.team = table.clone(team)
+	if type(d.teams) == "table" then d.teams[d.teamSlot or 1] = table.clone(team) end
+	local names = {}
+	for _, k in ipairs(team) do names[#names + 1] = A.heroName[k] or (A.Defs.Chars[k] and A.Defs.Chars[k].name) or k end
+	return "team set: " .. table.concat(names, ", ")
 end
 task.spawn(function()
 	task.wait(8) -- after the tutorial (which sets a first team) and the account data
 	while alive do
 		if S.autoTeam then
-			local ok, msg = pcall(A.equipBestTeam)
-			status = ok and msg or ("team error: " .. tostring(msg))
+			local ok, msg = pcall(A.slotsOnce)
+			if not ok then status = "team error: " .. tostring(msg) elseif msg then status = msg end
 		end
-		task.wait(120)
+		task.wait(3)
 	end
 end)
 
