@@ -2,8 +2,8 @@
   auto retry / next, secret boss accept, claim rewards, redeem codes, webhook. UI comes from GUI_Template.lua. ]]
 
 -- version scheme: 2 digits (1.1) = public release, 3 digits (1.0.7) = private build
-local NAME, TITLE, VERSION = "NCL HUB APL", "NCL HUB", "v1.0.48"
--- (v1.0.48: Kaitun raids Gun Devil)
+local NAME, TITLE, VERSION = "NCL HUB APL", "NCL HUB", "v1.0.49"
+-- (v1.0.49: Auto Sell Gear)
 local DIR = "NCL HUB/APL" -- config folder in the executor workspace
 local SCRIPT_URL = "https://raw.githubusercontent.com/jasson-py/bohahahahasd/main/Bolahsau.lua"
 local DISCORD_INVITE ="https://discord.gg/SuKX7Gc4B4"
@@ -26,7 +26,7 @@ local S = {
 	autoSummon = false, banner = "Standard", tier = "Normal", summonCount = "10", stopMythic = true, banHeroes = "", skipAnim = true, hideSummon = true,
 	autoSpeed = true, speed = "2x", autoBattle = true, secretBoss = true, resultAction = "Auto Next",
 	autoplay = false, mode = "Infinite", storyStage = "1", storyDiff = "NORMAL", raidBoss = "", rushId = "", elemKey = "",
-	kaitun = false, raidFast = true, autoGear = true, autoTeam = true, slot1 ="(keep)", slot2 = "(keep)", slot3 = "(keep)", slot4 = "(keep)", autoTutorial = true, autoStarter = true, autoLevel = true, autoAwaken = true, awakenHeroes = "", cfgPaste = "", autoFuse = false, antiAfk = true, autoRejoin = true, hookAlerts = true, hookDrops = true, dropMin = "Mythic",
+	kaitun = false, raidFast = true, autoSellGear = true, sellGearRarity = "Common,Epic", autoGear = true, autoTeam = true, slot1 ="(keep)", slot2 = "(keep)", slot3 = "(keep)", slot4 = "(keep)", autoTutorial = true, autoStarter = true, autoLevel = true, autoAwaken = true, awakenHeroes = "", cfgPaste = "", autoFuse = false, antiAfk = true, autoRejoin = true, hookAlerts = true, hookDrops = true, dropMin = "Mythic",
 	autoHatch = true, hatchCount = "10", autoSell = true, sellRarity = "Rare,Epic", autoPet = true,
 	autoCook = true, autoEat = true, cookFoods = "", eatFood = "(none)",
 	autoApply = true, autoCrest = false, crestHeroes = "", crestRarity = "Mythic",
@@ -950,6 +950,11 @@ end
 do
 	local c = Card(F.teamPage, "Auto Gear", "Keeps the best gear on Yuno and Asta only (2 slots each, best items to Yuno). Gear worn by someone else gets moved over.")
 	MakeToggle("Auto Equip Gear", "autoGear", c)
+end
+do
+	local c = Card(F.teamPage, "Auto Sell Gear", "Sells gear of the picked rarities as it drops (the game's own auto sell) and clears what is already in the bag. Worn and locked pieces stay. Limited / Secret gear is never sold.")
+	MakeToggle("Auto Sell Gear", "autoSellGear", c)
+	MakeMultiDropdown("Rarities to sell", "sellGearRarity", { { "Common", "" }, { "Epic", "" }, { "Legendary", "" }, { "Mythic", "" } }, c)
 end
 do
 	local c = Card(F.teamPage, "Auto Awaken", "Pick the heroes to awaken. They get XP scrolls up to the level cap, then awaken by themselves (gems, or a medal: crafted with ore when the game allows it).")
@@ -2216,6 +2221,53 @@ task.spawn(function()
 			end
 		end
 		task.wait(0.4)
+	end
+end)
+-- WHAT: Auto Sell Gear. Two parts. (1) The game's own server-side auto sell: Gear "autokeep" { common, epic, legendary, mythic } = the roll
+-- grades (S A B C D) to KEEP per rarity; "" keeps none, so everything of that rarity is sold the moment it drops. (2) A sweep of the
+-- bag for pieces of the picked rarities that are already in it: Gear "salvagemany" (ids), skipping worn and locked pieces. Limited,
+-- Secret and Divine are not in the game's table and are never sold. Worn pieces are always kept.
+A.GEARSELL = { Common = { "common", 1 }, Epic = { "epic", 3 }, Legendary = { "legendary", 4 }, Mythic = { "mythic", 5 } }
+A.gearKeepSent = nil
+function A.sellGearOnce()
+	local Meta = A.req(A.Shared, "Meta")
+	local UI = A.req(A.Client, "UI")
+	local d = UI and UI.Data and UI.Data()
+	if not (Meta and d and type(d.gear) == "table") then return end
+	local all = table.concat(Meta.AutoSellTiers)
+	local edit, rars = {}, {}
+	for _, row in ipairs(Meta.AutoSellRows) do edit[row.key] = all end -- default: keep every grade
+	for nm in tostring(S.sellGearRarity):gmatch("[^,]+") do
+		local g = A.GEARSELL[nm]
+		if g then edit[g[1]] = ""; rars[g[2]] = true end
+	end
+	local sig = HttpService:JSONEncode({ edit.common, edit.epic, edit.legendary, edit.mythic })
+	if sig ~= A.gearKeepSent then
+		local r = A.invoke("Gear", "autokeep", edit)
+		if r and r.ok then A.gearKeepSent = sig; d.autoKeep = Meta.AutoKeep(edit) end
+	end
+	local ids = {}
+	for id, g in pairs(d.gear) do
+		if rars[g.r] and not (g.lk or Meta.Wearer(d, id)) then ids[#ids + 1] = id end
+		if #ids >= 40 then break end
+	end
+	if #ids == 0 then return end
+	local r = A.invoke("Gear", "salvagemany", ids)
+	if r and r.ok and r.extra then
+		for _, id in ipairs(ids) do d.gear[id] = nil end -- local copy, so the next pass does not list them again
+		return "sold " .. tostring(r.extra.n) .. " gear (+" .. tostring(r.extra.gems or 0) .. " gems)"
+	end
+end
+task.spawn(function()
+	task.wait(22)
+	while alive do
+		if S.autoSellGear then
+			local ok, msg = pcall(A.sellGearOnce)
+			if not ok then status = "sell gear error: " .. tostring(msg) elseif msg then status = msg end
+		else
+			A.gearKeepSent = nil -- turned off: next time it is on the setting is sent again
+		end
+		task.wait(15)
 	end
 end)
 A.lvBlocked = {}
