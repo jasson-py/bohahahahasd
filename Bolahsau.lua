@@ -2,7 +2,7 @@
   auto retry / next, secret boss accept, claim rewards, redeem codes, webhook. UI comes from GUI_Template.lua. ]]
 
 -- version scheme: 2 digits (1.1) = public release, 3 digits (1.0.7) = private build
-local NAME, TITLE, VERSION = "NCL HUB APL", "NCL HUB", "v1.0.31"
+local NAME, TITLE, VERSION = "NCL HUB APL", "NCL HUB", "v1.0.32"
 local DIR = "NCL HUB/APL" -- config folder in the executor workspace
 local SCRIPT_URL = "https://raw.githubusercontent.com/jasson-py/bohahahahasd/main/Bolahsau.lua"
 local DISCORD_INVITE ="https://discord.gg/SuKX7Gc4B4"
@@ -1941,7 +1941,7 @@ task.spawn(function()
 			local ok, n = pcall(A.levelOnce)
 			if ok and n > 0 then status = "hero level up x" .. n elseif not ok then status = "level error: " .. tostring(n) end
 		end
-		task.wait(10)
+		task.wait(3) -- short, so a hero that just joined the party is levelled right away (a pass with nothing to do costs no server call)
 	end
 end)
 
