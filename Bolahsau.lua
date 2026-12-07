@@ -2,8 +2,8 @@
   auto retry / next, secret boss accept, claim rewards, redeem codes, webhook. UI comes from GUI_Template.lua. ]]
 
 -- version scheme: 2 digits (1.1) = public release, 3 digits (1.0.7) = private build
-local NAME, TITLE, VERSION = "NCL HUB APL", "NCL HUB", "v1.0.64"
--- (v1.0.64: gear ping from Mythic up)
+local NAME, TITLE, VERSION = "NCL HUB APL", "NCL HUB", "v1.0.65"
+-- (v1.0.65: gear ping back to Limited up)
 local DIR = "NCL HUB/APL" -- config folder in the executor workspace
 local SCRIPT_URL = "https://raw.githubusercontent.com/jasson-py/bohahahahasd/main/Bolahsau.lua"
 local DISCORD_INVITE ="https://discord.gg/SuKX7Gc4B4"
@@ -2238,7 +2238,7 @@ task.spawn(function()
 		task.wait(10)
 	end
 end)
--- WHAT: Discord @everyone ping when a new gear piece of rarity Mythic (5) or higher (Secret 7, Divine 8) lands in the bag.
+-- WHAT: Discord @everyone ping when a new gear piece of rarity Limited (6) or higher (Secret 7, Divine 8) lands in the bag.
 -- HOW: remember every gear id seen; the first pass only fills that list (what you already own is not "new"), later passes announce
 -- ids that were not there before. Follows the Secret webhook toggle (hookSecret).
 A.gearSeen = nil
@@ -2252,7 +2252,7 @@ function A.gearWatch()
 	for id, g in pairs(d.gear) do
 		if not A.gearSeen[id] then
 			A.gearSeen[id] = true
-			if not first and S.hookSecret and (g.r or 0) >= 5 then -- 5 = Mythic, 6 Limited, 7 Secret, 8 Divine
+			if not first and S.hookSecret and (g.r or 0) >= (Equip.LIMITED or 6) then
 				local df = Equip.Def(g.t)
 				local rar = Meta.GearRarities and Meta.GearRarities[g.r]
 				task.spawn(A.hook, "", { {
