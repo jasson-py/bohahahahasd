@@ -2,7 +2,7 @@
   auto retry / next, secret boss accept, claim rewards, redeem codes, webhook. UI comes from GUI_Template.lua. ]]
 
 -- version scheme: 2 digits (1.1) = public release, 3 digits (1.0.7) = private build
-local NAME, TITLE, VERSION = "NCL HUB APL", "NCL HUB", "v1.0.37"
+local NAME, TITLE, VERSION = "NCL HUB APL", "NCL HUB", "v1.0.38"
 local DIR = "NCL HUB/APL" -- config folder in the executor workspace
 local SCRIPT_URL = "https://raw.githubusercontent.com/jasson-py/bohahahahasd/main/Bolahsau.lua"
 local DISCORD_INVITE ="https://discord.gg/SuKX7Gc4B4"
@@ -25,7 +25,7 @@ local S = {
 	autoSummon = false, banner = "Standard", tier = "Normal", summonCount = "10", stopMythic = true, banHeroes = "", skipAnim = true, hideSummon = true,
 	autoSpeed = true, speed = "2x", autoBattle = true, secretBoss = true, resultAction = "Auto Next",
 	autoplay = false, mode = "Infinite", storyStage = "1", storyDiff = "NORMAL", raidBoss = "", rushId = "", elemKey = "",
-	autoTeam = true, slot1 = "(keep)", slot2 = "(keep)", slot3 = "(keep)", slot4 = "(keep)", autoTutorial = true, autoStarter = true, autoLevel = true, cfgPaste = "", autoFuse = false, antiAfk = true, autoRejoin = true, hookAlerts = true, hookDrops = true, dropMin = "Mythic",
+	autoTeam = true, slot1 = "(keep)", slot2 = "(keep)", slot3 = "(keep)", slot4 = "(keep)", autoTutorial = true, autoStarter = true, autoLevel = true, autoAwaken = true, awakenHeroes = "", cfgPaste = "", autoFuse = false, antiAfk = true, autoRejoin = true, hookAlerts = true, hookDrops = true, dropMin = "Mythic",
 	autoHatch = false, hatchCount = "10", autoSell = false, sellRarity = "Rare,Epic",
 	autoApply = true, autoCrest = false, crestHero = "", crestRarity = "Mythic",
 	autoClaim = true, autoIndex = true, autoRedeem = true, codes = "",
@@ -839,6 +839,7 @@ for key, c in pairs(A.Defs.Chars or {}) do
 	if c.name and not A.heroKey[c.name] then A.heroKey[c.name] = key; A.opt.hero[#A.opt.hero + 1] = { c.name, "" } end
 end
 table.sort(A.opt.hero, function(a, b) return a[1] < b[1] end)
+A.opt.heroPick = table.clone(A.opt.hero) -- same list for the awaken picker (no "(keep)")
 table.insert(A.opt.hero, 1, { "(keep)", "" })
 if #A.opt.diff == 0 then A.opt.diff = { { "NORMAL", "" }, { "HARD", "" } } end
 if S.raidBoss == "" and A.opt.raid[1] then S.raidBoss = A.opt.raid[1][1] end
@@ -936,6 +937,11 @@ do
 	MakeDropdown("Slot 2 (Back R)", "slot2", A.opt.hero, c)
 	MakeDropdown("Slot 3 (Front R)", "slot3", A.opt.hero, c)
 	MakeDropdown("Slot 4 (Front L)", "slot4", A.opt.hero, c)
+end
+do
+	local c = Card(F.teamPage, "Auto Awaken", "Pick the heroes to awaken. They get XP scrolls up to the level cap, then awaken by themselves (gems, or a medal: crafted with ore when the game allows it).")
+	MakeToggle("Auto Awaken", "autoAwaken", c)
+	MakeMultiDropdown("Heroes to awaken", "awakenHeroes", A.opt.heroPick, c)
 end
 do
 	local c = Card(gamePage, "New Account", "On a fresh account: takes the free x10 summon and finishes the tutorial (+500 gems) by itself. Does nothing once the tutorial is done.")
@@ -1915,6 +1921,68 @@ task.spawn(function()
 	end
 end)
 
+-- WHAT: hero keys picked in the Team/Hero tab for Auto Awaken (names saved as "A,B,C"), owned ones only.
+function A.awakenPicks(d)
+	local out = {}
+	for nm in tostring(S.awakenHeroes):gmatch("[^,]+") do
+		local k = A.heroKey[nm]
+		if k and d.owned and d.owned[k] ~= nil then out[#out + 1] = k end
+	end
+	return out
+end
+-- WHAT: who Auto Level Up feeds scrolls to: the team, plus the heroes picked for awakening (they must reach the level cap first).
+function A.levelTargets(d)
+	local out, seen = {}, {}
+	for _, k in ipairs(d.team or {}) do if not seen[k] then seen[k] = true; out[#out + 1] = k end end
+	if S.autoAwaken then
+		for _, k in ipairs(A.awakenPicks(d)) do if not seen[k] then seen[k] = true; out[#out + 1] = k end end
+	end
+	return out
+end
+
+-- WHAT: awaken the heroes picked in the Team/Hero tab as soon as the game allows it (Defs.CanAwaken: level cap reached + gems).
+-- Evolve (hero key) is the call the AWAKEN button sends. Mythics need an awakening medal: when it can be crafted with ore, craft it
+-- first (Evolve hero "craftmedal", what the CRAFT MEDAL button sends), then awaken on the next pass. One action per pass.
+function A.awakenOnce()
+	local UI = A.req(A.Client, "UI")
+	local d = UI and UI.Data and UI.Data()
+	if not (d and type(d.owned) == "table") then return end
+	for _, key in ipairs(A.awakenPicks(d)) do
+		if not (d.evo and d.evo[key]) then
+			local ok, why = A.Defs.CanAwaken(d, key)
+			local name = A.heroName[key] or (A.Defs.Chars[key] and A.Defs.Chars[key].name) or key
+			if ok then
+				local r = A.invoke("Evolve", key)
+				if r and r.ok then
+					d.evo = d.evo or {}; d.evo[key] = true
+					task.spawn(A.hook, "", { { title = "✨ Awakened: " .. name, color = 0xF1C40F, fields = { { name = "Account", value = A.acctText(), inline = true } },
+						footer = { text = "NCL HUB • Anime Pixel Legends" }, timestamp = DateTime.now():ToIsoDate() } })
+					return "awakened " .. name
+				end
+				return "awaken " .. name .. " failed: " .. tostring(r and r.msg or "no reply")
+			elseif tostring(why):find("craft it with", 1, true) then
+				local cost = A.Defs.MedalCraftCost(key)
+				if cost and (tonumber(d.ore) or 0) >= cost then
+					local r = A.invoke("Evolve", key, "craftmedal")
+					if r and r.ok then
+						d.medals = d.medals or {}; d.medals[key] = (d.medals[key] or 0) + 1
+						return "medal crafted for " .. name
+					end
+				end
+			end
+		end
+	end
+end
+task.spawn(function()
+	task.wait(14)
+	while alive do
+		if S.autoAwaken and S.awakenHeroes ~= "" then
+			local ok, msg = pcall(A.awakenOnce)
+			if not ok then status = "awaken error: " .. tostring(msg) elseif msg then status = msg end
+		end
+		task.wait(5)
+	end
+end)
 -- WHAT: spend XP scrolls on the team's heroes until each hits its level cap. Level "scroll" (hero, scroll id, 1 or 10 scrolls) is the call
 -- the game's USE 1 / USE 10 buttons send. Biggest scroll first, x10 while 10 or more are left; the reply carries the new level,
 -- leftover xp and scroll counts, which are written back into the local data like the game does. Max 30 calls per pass.
@@ -1925,7 +1993,7 @@ function A.levelOnce()
 	local B = A.Defs.Balance
 	if not (d and B and B.Scrolls and type(d.scrolls) == "table") then return 0 end
 	local calls = 0
-	for _, key in ipairs(table.clone(d.team or {})) do
+	for _, key in ipairs(A.levelTargets(d)) do
 		while S.autoLevel and calls < 30 do
 			local lv, cap = A.Defs.LevelOf(d, key)
 			if lv >= cap or A.lvBlocked[key] == lv then break end
