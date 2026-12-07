@@ -2,8 +2,8 @@
   auto retry / next, secret boss accept, claim rewards, redeem codes, webhook. UI comes from GUI_Template.lua. ]]
 
 -- version scheme: 2 digits (1.1) = public release, 3 digits (1.0.7) = private build
-local NAME, TITLE, VERSION = "NCL HUB APL", "NCL HUB", "v1.0.59"
--- (v1.0.59: Auto Trade)
+local NAME, TITLE, VERSION = "NCL HUB APL", "NCL HUB", "v1.0.60"
+-- (v1.0.60: Kaitun bonus hunt Tempest + Flame Swordswoman, trade defaults)
 local DIR = "NCL HUB/APL" -- config folder in the executor workspace
 local SCRIPT_URL = "https://raw.githubusercontent.com/jasson-py/bohahahahasd/main/Bolahsau.lua"
 local DISCORD_INVITE ="https://discord.gg/SuKX7Gc4B4"
@@ -64,7 +64,9 @@ if S.kaitun and S.mode == "Raid" then S.mode = "Infinite" end
 S.running = false
 S.autoSummon = false -- spends gems, so it never resumes by itself after a reload; turn it on by hand
 S.autoCrest = false -- spends crest tokens, same rule
-S.autoTrade = false -- moves items to another account, same rule
+S.autoTrade = false
+if S.tradeTo == "" then S.tradeTo = "Spinystt" end -- default receiver / trusted sender
+if S.tradeFrom == "" then S.tradeFrom = "Spinystt" end -- moves items to another account, same rule
 if S.banner ~= "Standard" then S.banner = "Limited: Clover Rivals" end -- older configs stored a banner id; only these two banners exist in the menu now
 S.tier = ({ Normal = "Normal", Gold = "Gold", Diamond = "Diamond" })[S.tier] or "Normal"
 local function shownName() return S.censor and "NCL HUB" or player.Name end -- the account name is hidden in the UI when Censor is on
@@ -2072,6 +2074,7 @@ end)
 -- normal in playOnce). WHY: raid wins drop the awakening medals Yuno + Asta need (Defs.MedalBoss = rb_twin for both), and awakening
 -- them is already covered by Auto Awaken, so nothing else has to change. Before that it farms Infinite.
 A.KAITUN = { "Stone World Scientist", "Wind Spirit Mage", "Anti-Magic Swordsman", "Golden Gangstar" } -- slot 1-4 = Back L, Back R, Front R, Front L
+A.BONUS = { "tempest", "flamemask" } -- Tempest Slime (Rimuru) + Masked Flame Swordswoman (Choe), both in the Standard featured pool
 function A.kaitunOnce()
 	local UI = A.req(A.Client, "UI")
 	local d = UI and UI.Data and UI.Data()
@@ -2111,6 +2114,24 @@ function A.kaitunOnce()
 	-- moment after a sync), and without this one bad read sent Kaitun back to Infinite and out of the raid it was running.
 	if ready then A.kaitunLatch = true end
 	if A.kaitunLatch then ready = true end
+	-- bonus hunt (only once the raid gate was reached): Standard banner, pulls ONLY while Tempest Slime or Masked Flame Swordswoman is the
+	-- featured hero (banHeroes = every other pool hero pauses the summon), until both are owned; both are then awakened like the main four.
+	if A.kaitunLatch then
+		local missing = false
+		for _, k in ipairs(A.BONUS) do if d.owned[k] == nil then missing = true end end
+		S.awakenHeroes = S.awakenHeroes .. ",Tempest Slime,Masked Flame Swordswoman"
+		if missing then
+			local ban = {}
+			for _, o in ipairs(A.opt.mythic) do if o[1] ~= "Tempest Slime" and o[1] ~= "Masked Flame Swordswoman" then ban[#ban + 1] = o[1] end end
+			S.banner, S.stopMythic, S.banHeroes = "Standard", false, table.concat(ban, ",")
+			if S.autoSummon then A.bonusOn = true
+			elseif A.bonusOn then A.bonusOn = false; A.bonusRetryAt = os.clock() + 300 -- it stopped itself (out of gems): wait 5 min
+			end
+			if not S.autoSummon and os.clock() > (A.bonusRetryAt or 0) then S.autoSummon = true end
+		elseif A.bonusOn or S.banHeroes ~= "" then
+			A.bonusOn, S.autoSummon, S.banHeroes = false, false, ""
+		end
+	end
 	if not ready then
 		-- not ready yet: farm Infinite for gems / scrolls / ore (a saved Raid mode from an old config must not run yet)
 		S.autoplay, S.mode = true, "Infinite"
