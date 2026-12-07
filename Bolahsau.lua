@@ -2,8 +2,8 @@
   auto retry / next, secret boss accept, claim rewards, redeem codes, webhook. UI comes from GUI_Template.lua. ]]
 
 -- version scheme: 2 digits (1.1) = public release, 3 digits (1.0.7) = private build
-local NAME, TITLE, VERSION = "NCL HUB APL", "NCL HUB", "v1.0.55"
--- (v1.0.55: auto sell keeps only S Legendary)
+local NAME, TITLE, VERSION = "NCL HUB APL", "NCL HUB", "v1.0.56"
+-- (v1.0.56: Kaitun needs hero levels before raid)
 local DIR = "NCL HUB/APL" -- config folder in the executor workspace
 local SCRIPT_URL = "https://raw.githubusercontent.com/jasson-py/bohahahahasd/main/Bolahsau.lua"
 local DISCORD_INVITE ="https://discord.gg/SuKX7Gc4B4"
@@ -945,7 +945,7 @@ do
 	MakeToggle("Auto Rejoin", "autoRejoin", c)
 end
 do
-	local c = Card(F.kaitunPage, "Kaitun", "ON: get Yuno + Asta, team = Senku / Yuno / Asta / Giorno, awaken Senku + Giorno (needs a Legendary+ crest on both), Auto Crest on all four, Auto Hatch pets until a mythic pet drops, then Autoplay farms Infinite until all that is done, then goes to Raid: Twin Devils (Normal) until Yuno + Asta have their medals, then Gun Devil.")
+	local c = Card(F.kaitunPage, "Kaitun", "ON: get Yuno + Asta, team = Senku / Yuno / Asta / Giorno, awaken Senku + Giorno (needs a Legendary+ crest on both), Auto Crest on all four, Auto Hatch pets until a mythic pet drops, then Autoplay farms Infinite until all that is done and the levels are reached (Yuno + Asta 60, Senku + Giorno 75), then goes to Raid: Twin Devils (Normal) until Yuno + Asta have their medals, then Gun Devil.")
 	MakeToggle("Kaitun", "kaitun", c)
 end
 do
@@ -2081,6 +2081,11 @@ function A.kaitunOnce()
 		if not (cur and cur.r >= legend) then ready = false; if d.owned[k] ~= nil then noCrest = true end end
 	end
 	for _, k in ipairs(A.STARTERS) do if d.owned[k] == nil then ready = false end end
+	-- minimum hero levels before any raid: Yuno + Asta 60 (their cap before awakening), Senku + Giorno 75 (cap 80 once awakened)
+	for _, lvReq in ipairs({ { "windspirit", 60 }, { "antimagic", 60 }, { "scientist", 75 }, { "golden", 75 } }) do
+		local lv = d.owned[lvReq[1]] ~= nil and A.Defs.LevelOf(d, lvReq[1]) or 0
+		if (tonumber(lv) or 0) < lvReq[2] then ready = false end
+	end
 	-- crest all four (Senku + Sukuna first); only Senku + Sukuna gate the raid, Yuno + Asta get theirs as tokens come in
 	local wantCrest = false
 	for _, k in ipairs({ "scientist", "golden", "windspirit", "antimagic" }) do
