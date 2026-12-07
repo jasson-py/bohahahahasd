@@ -2,7 +2,7 @@
   auto retry / next, secret boss accept, claim rewards, redeem codes, webhook. UI comes from GUI_Template.lua. ]]
 
 -- version scheme: 2 digits (1.1) = public release, 3 digits (1.0.7) = private build
-local NAME, TITLE, VERSION = "NCL HUB APL", "NCL HUB", "v1.0.42"
+local NAME, TITLE, VERSION = "NCL HUB APL", "NCL HUB", "v1.0.43"
 local DIR = "NCL HUB/APL" -- config folder in the executor workspace
 local SCRIPT_URL = "https://raw.githubusercontent.com/jasson-py/bohahahahasd/main/Bolahsau.lua"
 local DISCORD_INVITE ="https://discord.gg/SuKX7Gc4B4"
@@ -935,7 +935,7 @@ do
 	MakeToggle("Auto Rejoin", "autoRejoin", c)
 end
 do
-	local c = Card(F.kaitunPage, "Kaitun", "ON: get Yuno + Asta, team = Senku / Yuno / Asta / Sukuna, awaken Senku + Sukuna (needs a Legendary+ crest on both), then it switches Autoplay to Raid: Twin Devils (Normal). Winning drops the medals that awaken Yuno + Asta.")
+	local c = Card(F.kaitunPage, "Kaitun", "ON: get Yuno + Asta, team = Senku / Yuno / Asta / Sukuna, awaken Senku + Sukuna (needs a Legendary+ crest on both), Auto Crest on all four, then it switches Autoplay to Raid: Twin Devils (Normal). Winning drops the medals that awaken Yuno + Asta.")
 	MakeToggle("Kaitun", "kaitun", c)
 end
 do
@@ -2059,8 +2059,14 @@ function A.kaitunOnce()
 		if not (cur and cur.r >= legend) then ready = false; if d.owned[k] ~= nil then noCrest = true end end
 	end
 	for _, k in ipairs(A.STARTERS) do if d.owned[k] == nil then ready = false end end
-	if noCrest and (tonumber(d.crestTokens) or 0) >= 1 and not S.autoCrest then
-		S.crestHeroes, S.crestRarity, S.autoCrest = "Stone World Scientist,Cursed King", "Legendary", true
+	-- crest all four (Senku + Sukuna first); only Senku + Sukuna gate the raid, Yuno + Asta get theirs as tokens come in
+	local wantCrest = false
+	for _, k in ipairs({ "scientist", "curse", "windspirit", "antimagic" }) do
+		local cur = d.crests and d.crests[k] and Crests.Defs[d.crests[k]]
+		if d.owned[k] ~= nil and not (cur and cur.r >= legend) then wantCrest = true end
+	end
+	if wantCrest and (tonumber(d.crestTokens) or 0) >= 1 and not S.autoCrest then
+		S.crestHeroes, S.crestRarity, S.autoCrest = "Stone World Scientist,Cursed King,Wind Spirit Mage,Anti-Magic Swordsman", "Legendary", true
 	end
 	if not ready then return "kaitun: building (hunt / crest / awaken)" end
 	local boss
