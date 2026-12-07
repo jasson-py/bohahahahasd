@@ -2,8 +2,8 @@
   auto retry / next, secret boss accept, claim rewards, redeem codes, webhook. UI comes from GUI_Template.lua. ]]
 
 -- version scheme: 2 digits (1.1) = public release, 3 digits (1.0.7) = private build
-local NAME, TITLE, VERSION = "NCL HUB APL", "NCL HUB", "v1.0.50"
--- (v1.0.50: gear for whole party, sell plan C/E all + Legendary B/C/D)
+local NAME, TITLE, VERSION = "NCL HUB APL", "NCL HUB", "v1.0.51"
+-- (v1.0.51: Kaitun Twin Devils first for medals, then Gun Devil)
 local DIR = "NCL HUB/APL" -- config folder in the executor workspace
 local SCRIPT_URL = "https://raw.githubusercontent.com/jasson-py/bohahahahasd/main/Bolahsau.lua"
 local DISCORD_INVITE ="https://discord.gg/SuKX7Gc4B4"
@@ -936,7 +936,7 @@ do
 	MakeToggle("Auto Rejoin", "autoRejoin", c)
 end
 do
-	local c = Card(F.kaitunPage, "Kaitun", "ON: get Yuno + Asta, team = Senku / Yuno / Asta / Sukuna, awaken Senku + Sukuna (needs a Legendary+ crest on both), Auto Crest on all four, Auto Hatch pets until a mythic pet drops, then it switches Autoplay to Raid: Gun Devil (Normal).")
+	local c = Card(F.kaitunPage, "Kaitun", "ON: get Yuno + Asta, team = Senku / Yuno / Asta / Sukuna, awaken Senku + Sukuna (needs a Legendary+ crest on both), Auto Crest on all four, Auto Hatch pets until a mythic pet drops, then Autoplay goes to Raid: Twin Devils (Normal) until Yuno + Asta have their medals, then Gun Devil.")
 	MakeToggle("Kaitun", "kaitun", c)
 end
 do
@@ -2082,14 +2082,22 @@ function A.kaitunOnce()
 		S.crestHeroes, S.crestRarity, S.autoCrest = "Stone World Scientist,Cursed King,Wind Spirit Mage,Anti-Magic Swordsman", "Legendary", true
 	end
 	if not ready then return "kaitun: building (hunt / crest / awaken)" end
+	-- Twin Devils first: its win drops the Yuno + Asta awakening medals (Defs.MedalBoss = rb_twin). Once both have a medal (or are
+	-- already awakened) Kaitun stays on Gun Devil.
+	local medalsDone = true
+	for _, k in ipairs(A.STARTERS) do
+		if not ((d.evo and d.evo[k]) or (tonumber(d.medals and d.medals[k]) or 0) >= 1) then medalsDone = false end
+	end
+	local want, label = "raid_gun", "Gun Devil"
+	if not medalsDone then want, label = "rb_twin", "Twin Devils (medals)" end
 	local boss
-	for _, o in ipairs(A.opt.raid) do if o[1] == "raid_gun" or o[2] == "Gun Devil" then boss = o[1]; break end end
-	if not boss then return "kaitun: Gun Devil raid not found" end
+	for _, o in ipairs(A.opt.raid) do if o[1] == want then boss = o[1]; break end end
+	if not boss then return "kaitun: raid " .. label .. " not found" end
 	if not (S.autoplay and S.mode == "Raid" and S.raidBoss == boss) then
 		S.autoplay, S.mode, S.raidBoss = true, "Raid", boss
-		return "kaitun: raid Gun Devil on"
+		return "kaitun: raid " .. label .. " on"
 	end
-	return "kaitun: raiding Gun Devil"
+	return "kaitun: raiding " .. label
 end
 task.spawn(function()
 	task.wait(18)
