@@ -2,7 +2,7 @@
   auto retry / next, secret boss accept, claim rewards, redeem codes, webhook. UI comes from GUI_Template.lua. ]]
 
 -- version scheme: 2 digits (1.1) = public release, 3 digits (1.0.7) = private build
-local NAME, TITLE, VERSION = "NCL HUB APL", "NCL HUB", "v1.0.41"
+local NAME, TITLE, VERSION = "NCL HUB APL", "NCL HUB", "v1.0.42"
 local DIR = "NCL HUB/APL" -- config folder in the executor workspace
 local SCRIPT_URL = "https://raw.githubusercontent.com/jasson-py/bohahahahasd/main/Bolahsau.lua"
 local DISCORD_INVITE ="https://discord.gg/SuKX7Gc4B4"
@@ -25,9 +25,9 @@ local S = {
 	autoSummon = false, banner = "Standard", tier = "Normal", summonCount = "10", stopMythic = true, banHeroes = "", skipAnim = true, hideSummon = true,
 	autoSpeed = true, speed = "2x", autoBattle = true, secretBoss = true, resultAction = "Auto Next",
 	autoplay = false, mode = "Infinite", storyStage = "1", storyDiff = "NORMAL", raidBoss = "", rushId = "", elemKey = "",
-	autoTeam = true, slot1 = "(keep)", slot2 = "(keep)", slot3 = "(keep)", slot4 = "(keep)", autoTutorial = true, autoStarter = true, autoLevel = true, autoAwaken = true, awakenHeroes = "", cfgPaste = "", autoFuse = false, antiAfk = true, autoRejoin = true, hookAlerts = true, hookDrops = true, dropMin = "Mythic",
+	kaitun = false, autoTeam = true, slot1 ="(keep)", slot2 = "(keep)", slot3 = "(keep)", slot4 = "(keep)", autoTutorial = true, autoStarter = true, autoLevel = true, autoAwaken = true, awakenHeroes = "", cfgPaste = "", autoFuse = false, antiAfk = true, autoRejoin = true, hookAlerts = true, hookDrops = true, dropMin = "Mythic",
 	autoHatch = true, hatchCount = "10", autoSell = true, sellRarity = "Rare,Epic", autoPet = true,
-	autoCook = true, autoEat = true, cookFoods = "", eatFood = "(best in bag)",
+	autoCook = true, autoEat = true, cookFoods = "", eatFood = "(none)",
 	autoApply = true, autoCrest = false, crestHeroes = "", crestRarity = "Mythic",
 	autoClaim = true, autoIndex = true, autoRedeem = true, codes = "",
 	webhookUrl = "https://discord.com/api/webhooks/1248284574719410200/ULLbGj9g-V6CXgsBFKIax5XJFEr2itCGKzuZOfCY_zPb2HKDLRS0CZ-gd0FV6l2fIXE8", pingId = "", hookMythic = true, hookSecret = true,
@@ -514,6 +514,7 @@ local function createPage(title, subtitle)
 	return p
 end
 
+F.kaitunPage = createPage("Kaitun", "One switch: runs the whole new-account plan by itself.")
 local homePage = createPage("Summon", "Pull characters without the animation.")
 local playPage = createPage("Autoplay", "Pick a mode and what to run inside it.")
 local gamePage = createPage("Game", "Speed, battle and the secret boss popup.")
@@ -667,6 +668,7 @@ local function createTab(text, page)
 	b.MouseEnter:Connect(function() if not strip.Visible then tween(b, 0.12, { TextColor3 = T.text, BackgroundTransparency = 0.92 }) end end)
 	b.MouseLeave:Connect(function() if not strip.Visible then tween(b, 0.2, { TextColor3 = Color3.fromRGB(170, 179, 221), BackgroundTransparency = 0.975 }) end end)
 end
+createTab("Kaitun", F.kaitunPage)
 createTab("Summon", homePage)
 createTab("Autoplay", playPage)
 createTab("Game", gamePage)
@@ -933,6 +935,10 @@ do
 	MakeToggle("Auto Rejoin", "autoRejoin", c)
 end
 do
+	local c = Card(F.kaitunPage, "Kaitun", "ON: get Yuno + Asta, team = Senku / Yuno / Asta / Sukuna, awaken Senku + Sukuna (needs a Legendary+ crest on both), then it switches Autoplay to Raid: Twin Devils (Normal). Winning drops the medals that awaken Yuno + Asta.")
+	MakeToggle("Kaitun", "kaitun", c)
+end
+do
 	local c = Card(F.teamPage, "Team Slots", "Left to right = Slot 1-4 in the game. Pick a hero per slot and the script keeps the team on them (only heroes you own). (keep) leaves that slot alone.")
 	MakeToggle("Auto Equip Team Slots", "autoTeam", c)
 	MakeDropdown("Slot 1 (Back L)", "slot1", A.opt.hero, c)
@@ -949,15 +955,15 @@ do
 	-- food names for the Kitchen pickers; A.mealId maps a name back to the game's food id
 	local Ramen = A.req(A.Shared, "Ramen")
 	A.mealId = {}
-	local cookOpts, eatOpts = {}, { { "(best in bag)", "" } }
+	local cookOpts, eatOpts = {}, { { "(none)", "" } }
 	for _, m in ipairs(Ramen and Ramen.Meals or {}) do
 		A.mealId[m.name] = m.id
 		cookOpts[#cookOpts + 1] = { m.name, "" }
 		eatOpts[#eatOpts + 1] = { m.name, "" }
 	end
-	local c = Card(gamePage, "Kitchen", "Auto Cook cooks as many foods as your ingredients allow (best food first). Auto Eat keeps a food running: the chosen one, or the best in your bag, topped up to 5 h.")
+	local c = Card(gamePage, "Kitchen", "Pick the foods yourself: nothing is cooked or eaten until you choose. Auto Cook cooks as many of the picked foods as your ingredients allow. Auto Eat keeps the picked food running, topped up to 5 h (only one food can run at a time, and different foods do not stack).")
 	MakeToggle("Auto Cook", "autoCook", c)
-	MakeMultiDropdown("Foods to cook (none = all)", "cookFoods", cookOpts, c)
+	MakeMultiDropdown("Foods to cook", "cookFoods", cookOpts, c)
 	MakeToggle("Auto Eat", "autoEat", c)
 	MakeDropdown("Food to eat", "eatFood", eatOpts, c)
 end
@@ -2029,6 +2035,54 @@ end)
 -- WHAT: spend XP scrolls on the team's heroes until each hits its level cap. Level "scroll" (hero, scroll id, 1 or 10 scrolls) is the call
 -- the game's USE 1 / USE 10 buttons send. Biggest scroll first, x10 while 10 or more are left; the reply carries the new level,
 -- leftover xp and scroll counts, which are written back into the local data like the game does. Max 30 calls per pass.
+-- WHAT: Kaitun = one switch that drives the other features through a fixed plan. Every pass it pins the settings the plan needs
+-- (starter hunt, team Senku/Yuno/Asta/Sukuna, awaken all four, crest Legendary+ on Senku + Sukuna), and once the four are owned,
+-- Senku + Sukuna are awakened and both wear a Legendary+ crest, it sets Autoplay to Raid / Twin Devils (Normal, difficulty is fixed to
+-- normal in playOnce). WHY: raid wins drop the awakening medals Yuno + Asta need (Defs.MedalBoss = rb_twin for both), and awakening
+-- them is already covered by Auto Awaken, so nothing else has to change. Before that it leaves Autoplay alone.
+A.KAITUN = { "Stone World Scientist", "Wind Spirit Mage", "Anti-Magic Swordsman", "Cursed King" } -- slot 1-4 = Back L, Back R, Front R, Front L
+function A.kaitunOnce()
+	local UI = A.req(A.Client, "UI")
+	local d = UI and UI.Data and UI.Data()
+	local Crests = A.req(A.Shared, "Crests")
+	if not (d and Crests and type(d.owned) == "table") then return "kaitun: waiting for data" end
+	S.autoStarter, S.autoTeam, S.autoLevel, S.autoAwaken = true, true, true, true
+	S.slot1, S.slot2, S.slot3, S.slot4 = A.KAITUN[1], A.KAITUN[2], A.KAITUN[3], A.KAITUN[4]
+	S.awakenHeroes = table.concat(A.KAITUN, ",")
+	local need = { "scientist", "curse" } -- the two that must be awakened + crested first (Yuno/Asta only need medals)
+	local legend = 3
+	for i, r in ipairs(Crests.Rarities or {}) do if r.name == "Legendary" then legend = i end end
+	local ready, noCrest = true, false
+	for _, k in ipairs(need) do
+		local cur = d.crests and d.crests[k] and Crests.Defs[d.crests[k]]
+		if d.owned[k] == nil or not (d.evo and d.evo[k]) then ready = false end
+		if not (cur and cur.r >= legend) then ready = false; if d.owned[k] ~= nil then noCrest = true end end
+	end
+	for _, k in ipairs(A.STARTERS) do if d.owned[k] == nil then ready = false end end
+	if noCrest and (tonumber(d.crestTokens) or 0) >= 1 and not S.autoCrest then
+		S.crestHeroes, S.crestRarity, S.autoCrest = "Stone World Scientist,Cursed King", "Legendary", true
+	end
+	if not ready then return "kaitun: building (hunt / crest / awaken)" end
+	local boss
+	for _, o in ipairs(A.opt.raid) do if o[1] == "rb_twin" or o[2] == "Twin Devils" then boss = o[1]; break end end
+	if not boss then return "kaitun: Twin Devils raid not found" end
+	if not (S.autoplay and S.mode == "Raid" and S.raidBoss == boss) then
+		S.autoplay, S.mode, S.raidBoss = true, "Raid", boss
+		return "kaitun: raid Twin Devils on"
+	end
+	return "kaitun: raiding Twin Devils for medals"
+end
+task.spawn(function()
+	task.wait(18)
+	while alive do
+		if S.kaitun then
+			local ok, msg = pcall(A.kaitunOnce)
+			if not ok then status = "kaitun error: " .. tostring(msg) elseif msg then status = msg end
+			refresh()
+		end
+		task.wait(5)
+	end
+end)
 A.lvBlocked = {}
 function A.levelOnce()
 	local UI = A.req(A.Client, "UI")
@@ -2136,7 +2190,7 @@ function A.cookOnce()
 	local cooked = {}
 	for i = #Ramen.Meals, 1, -1 do -- best food first
 		local m = Ramen.Meals[i]
-		if not any or want[m.id] then
+		if want[m.id] then
 			local n = Ramen.MaxCook(d, m.id)
 			if n > 0 then
 				local r = A.invoke("Ramen", "cook", m.id, n)
@@ -2168,11 +2222,6 @@ function A.eatOnce()
 	local d = UI and UI.Data and UI.Data()
 	if not (Ramen and d) then return end
 	local target = A.mealId[S.eatFood]
-	if not target then -- "(best in bag)"
-		for i = #Ramen.Meals, 1, -1 do
-			if Ramen.Food(d, Ramen.Meals[i].id) > 0 then target = Ramen.Meals[i].id; break end
-		end
-	end
 	if not target or Ramen.Food(d, target) < 1 then return end
 	local cur, left = A.game(Ramen.Meal, d)
 	if cur and not (cur.id == target and left + Ramen.Duration <= Ramen.MaxTime) then return end
