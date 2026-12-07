@@ -2,7 +2,7 @@
   auto retry / next, secret boss accept, claim rewards, redeem codes, webhook. UI comes from GUI_Template.lua. ]]
 
 -- version scheme: 2 digits (1.1) = public release, 3 digits (1.0.7) = private build
-local NAME, TITLE, VERSION = "NCL HUB APL", "NCL HUB", "v1.0.43"
+local NAME, TITLE, VERSION = "NCL HUB APL", "NCL HUB", "v1.0.44"
 local DIR = "NCL HUB/APL" -- config folder in the executor workspace
 local SCRIPT_URL = "https://raw.githubusercontent.com/jasson-py/bohahahahasd/main/Bolahsau.lua"
 local DISCORD_INVITE ="https://discord.gg/SuKX7Gc4B4"
@@ -935,7 +935,7 @@ do
 	MakeToggle("Auto Rejoin", "autoRejoin", c)
 end
 do
-	local c = Card(F.kaitunPage, "Kaitun", "ON: get Yuno + Asta, team = Senku / Yuno / Asta / Sukuna, awaken Senku + Sukuna (needs a Legendary+ crest on both), Auto Crest on all four, then it switches Autoplay to Raid: Twin Devils (Normal). Winning drops the medals that awaken Yuno + Asta.")
+	local c = Card(F.kaitunPage, "Kaitun", "ON: get Yuno + Asta, team = Senku / Yuno / Asta / Sukuna, awaken Senku + Sukuna (needs a Legendary+ crest on both), Auto Crest on all four, Auto Hatch pets until a mythic pet drops, then it switches Autoplay to Raid: Twin Devils (Normal). Winning drops the medals that awaken Yuno + Asta.")
 	MakeToggle("Kaitun", "kaitun", c)
 end
 do
@@ -1566,7 +1566,7 @@ function A.hatchOnce()
 	for _, p in ipairs(r.results) do -- a mythic (or better) pet: tell Discord and stop hatching
 		local def = Pets.Def(p.key)
 		if def and (def.rarity or 1) >= 4 then
-			S.autoHatch = false
+			S.autoHatch, A.gotMythicPet = false, true -- flag: the local bag is stale after a hatch, Kaitun must not turn hatching back on
 			task.spawn(A.hook, "", { { title = "🐾 Mythic pet hatched: " .. tostring(def.name or p.key), color = 0xE74C3C,
 				fields = { { name = "Account", value = A.acctText(), inline = true } },
 				footer = { text = "NCL HUB • Anime Pixel Legends" }, timestamp = DateTime.now():ToIsoDate() } })
@@ -2049,6 +2049,9 @@ function A.kaitunOnce()
 	S.autoStarter, S.autoTeam, S.autoLevel, S.autoAwaken = true, true, true, true
 	S.slot1, S.slot2, S.slot3, S.slot4 = A.KAITUN[1], A.KAITUN[2], A.KAITUN[3], A.KAITUN[4]
 	S.awakenHeroes = table.concat(A.KAITUN, ",")
+	-- pets: keep Auto Hatch on until a mythic pet is owned (hatchOnce switches it off itself when it gets one), best pet equipped, Rare/Epic sold
+	local Pets = A.req(A.Shared, "Pets")
+	if Pets and not A.gotMythicPet and not A.hasMythicPet(d, Pets) then S.autoHatch, S.autoPet, S.autoSell = true, true, true end
 	local need = { "scientist", "curse" } -- the two that must be awakened + crested first (Yuno/Asta only need medals)
 	local legend = 3
 	for i, r in ipairs(Crests.Rarities or {}) do if r.name == "Legendary" then legend = i end end
