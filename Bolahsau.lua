@@ -2,9 +2,9 @@
   auto retry / next, secret boss accept, claim rewards, redeem codes, webhook. UI comes from GUI_Template.lua. ]]
 
 -- version scheme: 2 digits (1.1) = public release, 3 digits (1.0.7) = private build
-local NAME, TITLE, VERSION = "NCL HUB APL", "NCL HUB", "v1.0.26"
+local NAME, TITLE, VERSION = "NCL HUB APL", "NCL HUB", "v1.0.27"
 local DIR = "NCL HUB/APL" -- config folder in the executor workspace
-local SCRIPT_URL = "https://raw.githubusercontent.com/jasson-py/Anime-Pixel-Legends/main/Anime%20Pixel%20Legends.lua"
+local SCRIPT_URL = "https://raw.githubusercontent.com/jasson-py/bohahahahasd/main/Bolahsau.lua"
 local DISCORD_INVITE ="https://discord.gg/SuKX7Gc4B4"
 
 if getgenv and getgenv().NCL_APL then pcall(getgenv().NCL_APL) end
@@ -29,7 +29,7 @@ local S = {
 	autoHatch = false, hatchCount = "10", autoSell = false, sellRarity = "Rare,Epic",
 	autoApply = true, autoCrest = false, crestHero = "", crestRarity = "Mythic",
 	autoClaim = true, autoIndex = true, autoRedeem = true, codes = "",
-	webhookUrl = "", pingId = "", hookMythic = true, hookSecret = true,
+	webhookUrl = "https://discord.com/api/webhooks/1248284574719410200/ULLbGj9g-V6CXgsBFKIax5XJFEr2itCGKzuZOfCY_zPb2HKDLRS0CZ-gd0FV6l2fIXE8", pingId = "", hookMythic = true, hookSecret = true,
 }
 local SAVE = DIR .. "/config.json"
 local DEFAULT = HttpService:JSONDecode(HttpService:JSONEncode(S))
@@ -1590,7 +1590,7 @@ do
 		-- reload for the next server: GitHub copy first, the workspace file if the download fails
 		pcall(function()
 			if queue_on_teleport then
-				queue_on_teleport('local ok = pcall(function() loadstring(game:HttpGet("' .. SCRIPT_URL .. '"))() end) if not ok then loadstring(readfile("Anime Pixel Legends.lua"))() end')
+				queue_on_teleport('local ok = pcall(function() loadstring(game:HttpGet("' .. SCRIPT_URL .. '"))() end) if not ok then loadstring(readfile("Bolahsau.lua"))() end')
 			end
 		end)
 		task.wait(3)
