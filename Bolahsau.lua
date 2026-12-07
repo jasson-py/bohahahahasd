@@ -2,8 +2,8 @@
   auto retry / next, secret boss accept, claim rewards, redeem codes, webhook. UI comes from GUI_Template.lua. ]]
 
 -- version scheme: 2 digits (1.1) = public release, 3 digits (1.0.7) = private build
-local NAME, TITLE, VERSION = "NCL HUB APL", "NCL HUB", "v1.0.54"
--- (v1.0.54: Kaitun leaves old raids while building, no saved Raid mode at load)
+local NAME, TITLE, VERSION = "NCL HUB APL", "NCL HUB", "v1.0.55"
+-- (v1.0.55: auto sell keeps only S Legendary)
 local DIR = "NCL HUB/APL" -- config folder in the executor workspace
 local SCRIPT_URL = "https://raw.githubusercontent.com/jasson-py/bohahahahasd/main/Bolahsau.lua"
 local DISCORD_INVITE ="https://discord.gg/SuKX7Gc4B4"
@@ -961,7 +961,7 @@ do
 	MakeToggle("Auto Equip Gear", "autoGear", c)
 end
 do
-	local c = Card(F.teamPage, "Auto Sell Gear", "Sells Common and Epic gear, plus Legendary rolled B / C / D (keeps S and A), and all Mythic is kept. It uses the game's own auto sell as it drops and clears what is already in the bag. Worn and locked pieces stay. Limited / Secret gear is never sold.")
+	local c = Card(F.teamPage, "Auto Sell Gear", "Sells Common and Epic gear, plus Legendary rolled A / B / C / D (keeps only S), and all Mythic is kept. It uses the game's own auto sell as it drops and clears what is already in the bag. Worn and locked pieces stay. Limited / Secret gear is never sold.")
 	MakeToggle("Auto Sell Gear", "autoSellGear", c)
 end
 do
@@ -2266,8 +2266,8 @@ function A.sellGearOnce()
 	local d = UI and UI.Data and UI.Data()
 	if not (Meta and d and type(d.gear) == "table") then return end
 	local all = table.concat(Meta.AutoSellTiers)
-	-- the plan: Common + Epic sold completely, Legendary keeps grades S + A (B, C, D sold), Mythic kept completely
-	local edit = { common = "", epic = "", legendary = "SA", mythic = all }
+	-- the plan: Common + Epic sold completely, Legendary keeps grade S only (A, B, C, D sold), Mythic kept completely
+	local edit = { common = "", epic = "", legendary = "S", mythic = all }
 	local sig = HttpService:JSONEncode({ edit.common, edit.epic, edit.legendary, edit.mythic })
 	if sig ~= A.gearKeepSent then
 		local r = A.invoke("Gear", "autokeep", edit)
