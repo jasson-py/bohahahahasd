@@ -2,7 +2,7 @@
   auto retry / next, secret boss accept, claim rewards, redeem codes, webhook. UI comes from GUI_Template.lua. ]]
 
 -- version scheme: 2 digits (1.1) = public release, 3 digits (1.0.7) = private build
-local NAME, TITLE, VERSION = "NCL HUB APL", "NCL HUB", "v1.0.27"
+local NAME, TITLE, VERSION = "NCL HUB APL", "NCL HUB", "v1.0.28"
 local DIR = "NCL HUB/APL" -- config folder in the executor workspace
 local SCRIPT_URL = "https://raw.githubusercontent.com/jasson-py/bohahahahasd/main/Bolahsau.lua"
 local DISCORD_INVITE ="https://discord.gg/SuKX7Gc4B4"
@@ -25,7 +25,7 @@ local S = {
 	autoSummon = false, banner = "Standard", tier = "Normal", summonCount = "10", stopMythic = true, banHeroes = "", skipAnim = true, hideSummon = true,
 	autoSpeed = true, speed = "2x", autoBattle = true, secretBoss = true, resultAction = "Auto Next",
 	autoplay = false, mode = "Infinite", storyStage = "1", storyDiff = "NORMAL", raidBoss = "", rushId = "", elemKey = "",
-	autoTeam = true, autoTutorial = true, autoFuse = false, antiAfk = true, autoRejoin = true, hookAlerts = true, hookDrops = true, dropMin = "Mythic",
+	autoTeam = true, autoTutorial = true, autoStarter = true, autoFuse = false, antiAfk = true, autoRejoin = true, hookAlerts = true, hookDrops = true, dropMin = "Mythic",
 	autoHatch = false, hatchCount = "10", autoSell = false, sellRarity = "Rare,Epic",
 	autoApply = true, autoCrest = false, crestHero = "", crestRarity = "Mythic",
 	autoClaim = true, autoIndex = true, autoRedeem = true, codes = "",
@@ -890,6 +890,7 @@ end
 do
 	local c = Card(homePage, "Auto Summon")
 	MakeToggle("Auto Summon", "autoSummon", c)
+	MakeToggle("Get Yuno / Asta (new account)", "autoStarter", c)
 	A.segment("Banner", "banner", { { "Standard" }, { "Limited: Clover Rivals" } }, c)
 	A.segment("Luck", "tier", { { "Normal" }, { "Gold" }, { "Diamond" } }, c)
 	A.segment("Amount", "summonCount", { { "1" }, { "10" }, { "50" } }, c)
@@ -1761,6 +1762,87 @@ task.spawn(function()
 	while alive do
 		if S.autoTutorial then pcall(A.tutorial) end
 		task.wait(4)
+	end
+end)
+
+-- WHAT: starter hunt for a new account: spam the limited Clover Rivals banner until Yuno (windspirit) or Asta (antimagic) drops,
+-- then put that hero in the team. WHY: both are the banner's featured mythics. Does nothing if the account already owns one of them.
+-- It waits for the tutorial to finish first (the tutorial gives the starting gems) and pauses 30 s when gems run out.
+A.STARTERS = { "windspirit", "antimagic" }
+function A.starterOwned(d)
+	for _, k in ipairs(A.STARTERS) do if d.owned and d.owned[k] then return k end end
+end
+function A.starterEquip(key, d)
+	local size = tonumber(A.Defs.TeamSize) or 4
+	local team = { key }
+	for _, k in ipairs(d.team or {}) do if k ~= key and #team < size then team[#team + 1] = k end end
+	A.fire("SetTeam", team)
+	d.team = table.clone(team)
+	if type(d.teams) == "table" then d.teams[d.teamSlot or 1] = table.clone(team) end
+end
+function A.starterOnce()
+	local UI = A.req(A.Client, "UI")
+	local d = UI and UI.Data and UI.Data()
+	if not (d and type(d.owned) == "table") or (tonumber(d.tut) or 0) < 2 then return 3, "starter: waiting for account data / tutorial" end
+	if A.starterOwned(d) then
+		if not A.starterDone then A.starterDone = true; A.starterEquip(A.starterOwned(d), d) end
+		return 10
+	end
+	A.starterDone = nil
+	local res = A.invoke("Roll", 10, "cloverrivals", nil, nil, "normal")
+	if not res then return 5, "starter: no reply" end
+	if not res.ok then
+		local msg = tostring(res.msg or "failed"):lower()
+		if msg:find("too fast", 1, true) then return 1.5 end
+		if res.shop or msg:find("not enough", 1, true) or msg:find("gems", 1, true) then return 30, "starter: out of gems, retry in 30 s" end
+		return 5, "starter: " .. msg
+	end
+	for _, p in ipairs(res.results or {}) do
+		if table.find(A.STARTERS, p.key) then
+			local char = A.Defs.Chars and A.Defs.Chars[p.key]
+			d.owned[p.key] = d.owned[p.key] or true -- local copy, so the next loop sees it before the server data refreshes
+			A.starterDone = true
+			A.starterEquip(p.key, d)
+			task.spawn(A.hook, "", { A.hitEmbed(p, char, false, 4) })
+			return 10, "starter: got " .. tostring(char and char.name or p.key) .. ", equipped"
+		end
+	end
+	return tonumber(A.Defs.SummonGap) or 1, "starter: no Yuno/Asta yet"
+end
+task.spawn(function()
+	task.wait(10)
+	while alive do
+		local wait = 5
+		if S.autoStarter then
+			local ok, w, msg = pcall(A.starterOnce)
+			if not ok then msg, w = "starter error: " .. tostring(w), 10 end
+			wait = w or 1
+			if msg then status = msg end
+		end
+		task.wait(wait)
+	end
+end)
+
+-- WHAT: Welcome Back (offline loot) popup. The game shows it when the account data has an `offline` entry; the COLLECT button sends
+-- Claim "offline", shows the reward and destroys the window. Same here, no click needed. Follows the Auto Claim toggle.
+task.spawn(function()
+	task.wait(6)
+	while alive do
+		if S.autoClaim then
+			pcall(function()
+				local UI = A.req(A.Client, "UI")
+				local d = UI and UI.Data and UI.Data()
+				if d and d.offline then
+					local r = A.invoke("Claim", "offline")
+					d.offline = nil
+					local pg = game:GetService("Players").LocalPlayer:FindFirstChild("PlayerGui")
+					local win = pg and pg:FindFirstChild("Offline", true) -- the window UIKit.window("Offline") made
+					if win then win:Destroy() end
+					log("welcome back claimed" .. (r and r.ok and "" or (": " .. tostring(r and r.msg or "no reply"))))
+				end
+			end)
+		end
+		task.wait(2)
 	end
 end)
 
