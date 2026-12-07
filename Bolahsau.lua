@@ -2,8 +2,8 @@
   auto retry / next, secret boss accept, claim rewards, redeem codes, webhook. UI comes from GUI_Template.lua. ]]
 
 -- version scheme: 2 digits (1.1) = public release, 3 digits (1.0.7) = private build
-local NAME, TITLE, VERSION = "NCL HUB APL", "NCL HUB", "v1.0.58"
--- (v1.0.58: Kaitun turns Auto Raid on)
+local NAME, TITLE, VERSION = "NCL HUB APL", "NCL HUB", "v1.0.59"
+-- (v1.0.59: Auto Trade)
 local DIR = "NCL HUB/APL" -- config folder in the executor workspace
 local SCRIPT_URL = "https://raw.githubusercontent.com/jasson-py/bohahahahasd/main/Bolahsau.lua"
 local DISCORD_INVITE ="https://discord.gg/SuKX7Gc4B4"
@@ -26,7 +26,7 @@ local S = {
 	autoSummon = false, banner = "Standard", tier = "Normal", summonCount = "10", stopMythic = true, banHeroes = "", skipAnim = true, hideSummon = true,
 	autoSpeed = true, speed = "2x", autoBattle = true, secretBoss = true, resultAction = "Auto Next",
 	autoplay = false, mode = "Infinite", storyStage = "1", storyDiff = "NORMAL", raidBoss = "", rushId = "", elemKey = "",
-	cfgVer = 1, kaitun = false, raidFast = true, autoSellGear = true, autoGear = true, autoTeam = true, slot1 ="(keep)", slot2 = "(keep)", slot3 = "(keep)", slot4 = "(keep)", autoTutorial = true, autoStarter = true, autoLevel = true, autoAwaken = true, awakenHeroes = "", cfgPaste = "", autoFuse = false, antiAfk = true, autoRejoin = true, hookAlerts = true, hookDrops = true, dropMin = "Mythic",
+	cfgVer = 1, autoTrade = false, tradeRole = "Send", tradeTo = "", tradeFrom = "", tradeGear = true, tradeHeroes = "", kaitun = false, raidFast = true, autoSellGear = true, autoGear = true, autoTeam = true, slot1 ="(keep)", slot2 = "(keep)", slot3 = "(keep)", slot4 = "(keep)", autoTutorial = true, autoStarter = true, autoLevel = true, autoAwaken = true, awakenHeroes = "", cfgPaste = "", autoFuse = false, antiAfk = true, autoRejoin = true, hookAlerts = true, hookDrops = true, dropMin = "Mythic",
 	autoHatch = true, hatchCount = "10", autoSell = true, sellRarity = "Rare,Epic", autoPet = true,
 	autoCook = true, autoEat = true, cookFoods = "", eatFood = "(none)",
 	autoApply = true, autoCrest = false, crestHeroes = "", crestRarity = "Mythic",
@@ -64,6 +64,7 @@ if S.kaitun and S.mode == "Raid" then S.mode = "Infinite" end
 S.running = false
 S.autoSummon = false -- spends gems, so it never resumes by itself after a reload; turn it on by hand
 S.autoCrest = false -- spends crest tokens, same rule
+S.autoTrade = false -- moves items to another account, same rule
 if S.banner ~= "Standard" then S.banner = "Limited: Clover Rivals" end -- older configs stored a banner id; only these two banners exist in the menu now
 S.tier = ({ Normal = "Normal", Gold = "Gold", Diamond = "Diamond" })[S.tier] or "Normal"
 local function shownName() return S.censor and "NCL HUB" or player.Name end -- the account name is hidden in the UI when Censor is on
@@ -525,6 +526,7 @@ local function createPage(title, subtitle)
 end
 
 F.kaitunPage = createPage("Kaitun", "One switch: runs the whole new-account plan by itself.")
+F.tradePage = createPage("Trade", "Send items to your other account, or accept them.")
 local homePage = createPage("Summon", "Pull characters without the animation.")
 local playPage = createPage("Autoplay", "Pick a mode and what to run inside it.")
 local gamePage = createPage("Game", "Speed, battle and the secret boss popup.")
@@ -685,6 +687,7 @@ createTab("Game", gamePage)
 createTab("Team/Hero", F.teamPage)
 createTab("Rewards", rewardPage)
 createTab("Pets", petPage)
+createTab("Trade", F.tradePage)
 createTab("Webhook", hookPage)
 createTab("Setting", setPage)
 
@@ -955,6 +958,15 @@ do
 	MakeDropdown("Slot 2 (Back R)", "slot2", A.opt.hero, c)
 	MakeDropdown("Slot 3 (Front R)", "slot3", A.opt.hero, c)
 	MakeDropdown("Slot 4 (Front L)", "slot4", A.opt.hero, c)
+end
+do
+	local c = Card(F.tradePage, "Auto Trade", "Both accounts must be in the same server and run this script. SEND asks the receiver and puts the items in; RECEIVE accepts only from the names you list. It never resumes by itself after a reload.")
+	MakeToggle("Auto Trade", "autoTrade", c)
+	A.segment("Role", "tradeRole", { { "Send" }, { "Receive" } }, c)
+	MakeInput("Receiver name (Send role)", "tradeTo", c)
+	MakeInput("Accept trades from (Receive role, names split by commas)", "tradeFrom", c)
+	MakeToggle("Send gear (tradeable, not worn, not locked)", "tradeGear", c)
+	MakeMultiDropdown("Send these heroes (tradeable, not in the party)", "tradeHeroes", A.opt.heroPick, c)
 end
 do
 	local c = Card(F.teamPage, "Auto Gear", "Keeps the best gear on your party (2 slots each): Yuno gets the best items, then Asta, then the other heroes. Gear worn by someone else gets moved over.")
@@ -2308,6 +2320,108 @@ task.spawn(function()
 			A.gearKeepSent = nil -- turned off: next time it is on the setting is sent again
 		end
 		task.wait(15)
+	end
+end)
+-- WHAT: Auto Trade between your own accounts in the same server. Two roles, picked in the Trade tab:
+--  SEND: asks the receiver (by name) to trade, puts the chosen items in, presses Ready. Items = gear the game allows (Meta.GearTradeable,
+--        not worn, not locked) and the heroes picked in the list (tradeable, not in the party).
+--  RECEIVE: accepts a trade ONLY from the names in "Accept from", and presses Ready once the partner is ready. Gives nothing.
+-- HOW: Remote "Trade" (invoke): players, ask (id), yes (id), add (category gear / char, key), ready (bool), cancel. Remote "TradeEv" (event)
+-- pushes request / open / update / done / closed / failed; "open" and "update" carry the state { partner, you, them, youReady, themReady }.
+-- Never resumes by itself after a reload (it moves items), same rule as Auto Summon.
+A.trade = { state = nil, askedAt = 0, full = false }
+function A.nameIn(list, nm)
+	nm = tostring(nm or ""):lower()
+	for n in tostring(list):gmatch("[^,]+") do
+		if n:gsub("^%s+", ""):gsub("%s+$", ""):lower() == nm and nm ~= "" then return true end
+	end
+	return false
+end
+function A.tradeEvent(kind, data)
+	if not S.autoTrade then return end
+	if kind == "request" and S.tradeRole == "Receive" and type(data) == "table" and A.nameIn(S.tradeFrom, data.from) then
+		task.spawn(A.invoke, "Trade", "yes", data.fromId)
+	elseif kind == "open" or kind == "update" then
+		A.trade.state = data
+		if S.tradeRole == "Receive" and type(data) == "table" and A.nameIn(S.tradeFrom, data.partner) and data.themReady and not data.youReady then
+			task.spawn(A.invoke, "Trade", "ready", true)
+		end
+	elseif kind == "done" or kind == "closed" or kind == "failed" or kind == "declined" then
+		A.trade.state, A.trade.full, A.trade.last = nil, false, kind
+		if kind == "done" then status = "trade: done" end
+	end
+end
+do
+	local remotes = A.RS:FindFirstChild("Remotes")
+	local ev = remotes and remotes:FindFirstChild("TradeEv")
+	if ev then
+		local conn = ev.OnClientEvent:Connect(function(kind, data) pcall(A.tradeEvent, kind, data) end)
+		A.wrapped[#A.wrapped + 1] = function() conn:Disconnect() end
+	end
+end
+function A.tradeSendOnce()
+	local Meta = A.req(A.Shared, "Meta")
+	local UI = A.req(A.Client, "UI")
+	local d = UI and UI.Data and UI.Data()
+	if not (Meta and d and type(d.owned) == "table") then return 5 end
+	if d.tradeOk == false then return 30, "trade: not available in this region" end
+	if tostring(S.tradeTo) == "" then return 10, "trade: set the receiver name" end
+	local st = A.trade.state
+	local inTrade = {}
+	if st and type(st.you) == "table" then
+		for _, g in ipairs(st.you.gear or {}) do inTrade[g.id] = true end
+		for _, k in ipairs(st.you.chars or {}) do inTrade["c:" .. k] = true end
+	end
+	local cand = {} -- { category, key }
+	if S.tradeGear and type(d.gear) == "table" then
+		for id, g in pairs(d.gear) do
+			if Meta.GearTradeable(g) and not (g.lk or Meta.Wearer(d, id) or inTrade[id]) then cand[#cand + 1] = { "gear", id } end
+		end
+	end
+	local inTeam = {}
+	for _, k in ipairs(d.team or {}) do inTeam[k] = true end
+	for nm in tostring(S.tradeHeroes):gmatch("[^,]+") do
+		local k = A.heroKey[nm]
+		if k and d.owned[k] ~= nil and not inTeam[k] and not inTrade["c:" .. k] and A.Defs.CharTradeable(k) then cand[#cand + 1] = { "char", k } end
+	end
+	if not st then
+		if #cand == 0 then return 10 end
+		if os.clock() - A.trade.askedAt < 20 then return 2 end -- asked a moment ago, waiting for the answer
+		local r = A.invoke("Trade", "players")
+		local id
+		for _, p in ipairs(r and r.list or {}) do
+			if tostring(p.name):lower() == tostring(S.tradeTo):lower() and not (p.busy or p.locked) then id = p.id end
+		end
+		if not id then return 8, "trade: " .. tostring(S.tradeTo) .. " is not free in this server" end
+		A.trade.askedAt = os.clock()
+		A.invoke("Trade", "ask", id)
+		return 3, "trade: asked " .. tostring(S.tradeTo)
+	end
+	if tostring(st.partner):lower() ~= tostring(S.tradeTo):lower() then A.invoke("Trade", "cancel"); return 5 end -- someone else: never
+	local added = 0
+	for _, c in ipairs(cand) do
+		if added >= 8 or A.trade.full then break end
+		local r = A.invoke("Trade", "add", c[1], c[2])
+		if r and r.ok then added += 1 else A.trade.full = true end -- refused (offer is full / not tradeable): stop adding
+		task.wait(0.3)
+	end
+	if (#cand == 0 or A.trade.full or added == 0) and not st.youReady then
+		A.invoke("Trade", "ready", true)
+		return 3, "trade: ready"
+	end
+	return 2, added > 0 and ("trade: added " .. added) or nil
+end
+task.spawn(function()
+	task.wait(24)
+	while alive do
+		local wait = 5
+		if S.autoTrade and S.tradeRole == "Send" then
+			local ok, w, msg = pcall(A.tradeSendOnce)
+			if not ok then msg, w = "trade error: " .. tostring(w), 10 end
+			wait = w or 5
+			if msg then status = msg end
+		end
+		task.wait(wait)
 	end
 end)
 A.lvBlocked = {}
