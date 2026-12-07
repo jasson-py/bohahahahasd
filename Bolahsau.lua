@@ -2,8 +2,8 @@
   auto retry / next, secret boss accept, claim rewards, redeem codes, webhook. UI comes from GUI_Template.lua. ]]
 
 -- version scheme: 2 digits (1.1) = public release, 3 digits (1.0.7) = private build
-local NAME, TITLE, VERSION = "NCL HUB APL", "NCL HUB", "v1.0.57"
--- (v1.0.57: Kaitun latches ready, no Infinite/Raid flip-flop)
+local NAME, TITLE, VERSION = "NCL HUB APL", "NCL HUB", "v1.0.58"
+-- (v1.0.58: Kaitun turns Auto Raid on)
 local DIR = "NCL HUB/APL" -- config folder in the executor workspace
 local SCRIPT_URL = "https://raw.githubusercontent.com/jasson-py/bohahahahasd/main/Bolahsau.lua"
 local DISCORD_INVITE ="https://discord.gg/SuKX7Gc4B4"
@@ -2123,6 +2123,8 @@ function A.kaitunOnce()
 	local boss
 	for _, o in ipairs(A.opt.raid) do if o[1] == want then boss = o[1]; break end end
 	if not boss then return "kaitun: raid " .. label .. " not found" end
+	-- the game's own AUTO RAID button (data raidAuto): on once the raids run, so the next raid also starts by itself if instant replay misses
+	if d.raidAuto ~= true then d.raidAuto = true; A.fire("Setting", "raidAuto", true) end
 	if not (S.autoplay and S.mode == "Raid" and S.raidBoss == boss) then
 		S.autoplay, S.mode, S.raidBoss = true, "Raid", boss
 		return "kaitun: raid " .. label .. " on"
