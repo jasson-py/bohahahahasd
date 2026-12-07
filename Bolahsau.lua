@@ -2,8 +2,8 @@
   auto retry / next, secret boss accept, claim rewards, redeem codes, webhook. UI comes from GUI_Template.lua. ]]
 
 -- version scheme: 2 digits (1.1) = public release, 3 digits (1.0.7) = private build
-local NAME, TITLE, VERSION = "NCL HUB APL", "NCL HUB", "v1.0.52"
--- (v1.0.52: Kaitun farms Infinite until ready, then raid)
+local NAME, TITLE, VERSION = "NCL HUB APL", "NCL HUB", "v1.0.53"
+-- (v1.0.53: Kaitun Giorno instead of Sukuna, config migration)
 local DIR = "NCL HUB/APL" -- config folder in the executor workspace
 local SCRIPT_URL = "https://raw.githubusercontent.com/jasson-py/bohahahahasd/main/Bolahsau.lua"
 local DISCORD_INVITE ="https://discord.gg/SuKX7Gc4B4"
@@ -26,7 +26,7 @@ local S = {
 	autoSummon = false, banner = "Standard", tier = "Normal", summonCount = "10", stopMythic = true, banHeroes = "", skipAnim = true, hideSummon = true,
 	autoSpeed = true, speed = "2x", autoBattle = true, secretBoss = true, resultAction = "Auto Next",
 	autoplay = false, mode = "Infinite", storyStage = "1", storyDiff = "NORMAL", raidBoss = "", rushId = "", elemKey = "",
-	kaitun = false, raidFast = true, autoSellGear = true, autoGear = true, autoTeam = true, slot1 ="(keep)", slot2 = "(keep)", slot3 = "(keep)", slot4 = "(keep)", autoTutorial = true, autoStarter = true, autoLevel = true, autoAwaken = true, awakenHeroes = "", cfgPaste = "", autoFuse = false, antiAfk = true, autoRejoin = true, hookAlerts = true, hookDrops = true, dropMin = "Mythic",
+	cfgVer = 1, kaitun = false, raidFast = true, autoSellGear = true, autoGear = true, autoTeam = true, slot1 ="(keep)", slot2 = "(keep)", slot3 = "(keep)", slot4 = "(keep)", autoTutorial = true, autoStarter = true, autoLevel = true, autoAwaken = true, awakenHeroes = "", cfgPaste = "", autoFuse = false, antiAfk = true, autoRejoin = true, hookAlerts = true, hookDrops = true, dropMin = "Mythic",
 	autoHatch = true, hatchCount = "10", autoSell = true, sellRarity = "Rare,Epic", autoPet = true,
 	autoCook = true, autoEat = true, cookFoods = "", eatFood = "(none)",
 	autoApply = true, autoCrest = false, crestHeroes = "", crestRarity = "Mythic",
@@ -43,15 +43,22 @@ local function ensureDir()
 		if not isfolder(p) then makefolder(p) end
 	end
 end
+-- CONFIG VERSION: a saved config with another cfgVer is from an older script. Only the personal keys below are taken from it; every other
+-- setting comes from this script's defaults, and Kaitun is switched on (initial load only). Bump cfgVer to overwrite old configs again.
+local KEEP = { webhookUrl = true, pingId = true, uiKey = true, uiSize = true, censor = true, autoSave = true, codes = true, hookMythic = true, hookSecret = true, hookAlerts = true, hookDrops = true, dropMin = true }
+local migrated = false
 local function applyConfig(t)
 	if type(t) ~= "table" then return end
+	migrated = t.cfgVer ~= DEFAULT.cfgVer
 	for k, v in pairs(t) do
+		if migrated and not KEEP[k] then continue end
 		-- an empty saved webhook must not wipe the built-in default: old configs saved "" before the default existed
 		if k == "webhookUrl" and v == "" and DEFAULT[k] ~= "" then continue end
 		if DEFAULT[k] ~= nil and type(v) == type(DEFAULT[k]) then S[k] = v end
 	end
 end
 pcall(function() applyConfig(HttpService:JSONDecode(readfile(SAVE))) end)
+if migrated then S.kaitun = true end -- old config (or none newer): switch Kaitun on so nothing has to be set again
 S.running = false
 S.autoSummon = false -- spends gems, so it never resumes by itself after a reload; turn it on by hand
 S.autoCrest = false -- spends crest tokens, same rule
@@ -936,7 +943,7 @@ do
 	MakeToggle("Auto Rejoin", "autoRejoin", c)
 end
 do
-	local c = Card(F.kaitunPage, "Kaitun", "ON: get Yuno + Asta, team = Senku / Yuno / Asta / Sukuna, awaken Senku + Sukuna (needs a Legendary+ crest on both), Auto Crest on all four, Auto Hatch pets until a mythic pet drops, then Autoplay farms Infinite until all that is done, then goes to Raid: Twin Devils (Normal) until Yuno + Asta have their medals, then Gun Devil.")
+	local c = Card(F.kaitunPage, "Kaitun", "ON: get Yuno + Asta, team = Senku / Yuno / Asta / Giorno, awaken Senku + Giorno (needs a Legendary+ crest on both), Auto Crest on all four, Auto Hatch pets until a mythic pet drops, then Autoplay farms Infinite until all that is done, then goes to Raid: Twin Devils (Normal) until Yuno + Asta have their medals, then Gun Devil.")
 	MakeToggle("Kaitun", "kaitun", c)
 end
 do
@@ -2050,7 +2057,7 @@ end)
 -- Senku + Sukuna are awakened and both wear a Legendary+ crest, it sets Autoplay to Raid / Gun Devil (Normal, difficulty is fixed to
 -- normal in playOnce). WHY: raid wins drop the awakening medals Yuno + Asta need (Defs.MedalBoss = rb_twin for both), and awakening
 -- them is already covered by Auto Awaken, so nothing else has to change. Before that it farms Infinite.
-A.KAITUN = { "Stone World Scientist", "Wind Spirit Mage", "Anti-Magic Swordsman", "Cursed King" } -- slot 1-4 = Back L, Back R, Front R, Front L
+A.KAITUN = { "Stone World Scientist", "Wind Spirit Mage", "Anti-Magic Swordsman", "Golden Gangstar" } -- slot 1-4 = Back L, Back R, Front R, Front L
 function A.kaitunOnce()
 	local UI = A.req(A.Client, "UI")
 	local d = UI and UI.Data and UI.Data()
@@ -2062,7 +2069,7 @@ function A.kaitunOnce()
 	-- pets: keep Auto Hatch on until a mythic pet is owned (hatchOnce switches it off itself when it gets one), best pet equipped, Rare/Epic sold
 	local Pets = A.req(A.Shared, "Pets")
 	if Pets and not A.gotMythicPet and not A.hasMythicPet(d, Pets) then S.autoHatch, S.autoPet, S.autoSell = true, true, true end
-	local need = { "scientist", "curse" } -- the two that must be awakened + crested first (Yuno/Asta only need medals)
+	local need = { "scientist", "golden" } -- the two that must be awakened + crested first (Yuno/Asta only need medals)
 	local legend = 3
 	for i, r in ipairs(Crests.Rarities or {}) do if r.name == "Legendary" then legend = i end end
 	local ready, noCrest = true, false
@@ -2074,12 +2081,12 @@ function A.kaitunOnce()
 	for _, k in ipairs(A.STARTERS) do if d.owned[k] == nil then ready = false end end
 	-- crest all four (Senku + Sukuna first); only Senku + Sukuna gate the raid, Yuno + Asta get theirs as tokens come in
 	local wantCrest = false
-	for _, k in ipairs({ "scientist", "curse", "windspirit", "antimagic" }) do
+	for _, k in ipairs({ "scientist", "golden", "windspirit", "antimagic" }) do
 		local cur = d.crests and d.crests[k] and Crests.Defs[d.crests[k]]
 		if d.owned[k] ~= nil and not (cur and cur.r >= legend) then wantCrest = true end
 	end
 	if wantCrest and (tonumber(d.crestTokens) or 0) >= 1 and not S.autoCrest then
-		S.crestHeroes, S.crestRarity, S.autoCrest = "Stone World Scientist,Cursed King,Wind Spirit Mage,Anti-Magic Swordsman", "Legendary", true
+		S.crestHeroes, S.crestRarity, S.autoCrest = "Stone World Scientist,Golden Gangstar,Wind Spirit Mage,Anti-Magic Swordsman", "Legendary", true
 	end
 	if not ready then
 		-- not ready yet: farm Infinite for gems / scrolls / ore (a saved Raid mode from an old config must not run yet)
