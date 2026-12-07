@@ -2,8 +2,8 @@
   auto retry / next, secret boss accept, claim rewards, redeem codes, webhook. UI comes from GUI_Template.lua. ]]
 
 -- version scheme: 2 digits (1.1) = public release, 3 digits (1.0.7) = private build
-local NAME, TITLE, VERSION = "NCL HUB APL", "NCL HUB", "v1.0.47"
--- (v1.0.47: instant raid replay)
+local NAME, TITLE, VERSION = "NCL HUB APL", "NCL HUB", "v1.0.48"
+-- (v1.0.48: Kaitun raids Gun Devil)
 local DIR = "NCL HUB/APL" -- config folder in the executor workspace
 local SCRIPT_URL = "https://raw.githubusercontent.com/jasson-py/bohahahahasd/main/Bolahsau.lua"
 local DISCORD_INVITE ="https://discord.gg/SuKX7Gc4B4"
@@ -936,7 +936,7 @@ do
 	MakeToggle("Auto Rejoin", "autoRejoin", c)
 end
 do
-	local c = Card(F.kaitunPage, "Kaitun", "ON: get Yuno + Asta, team = Senku / Yuno / Asta / Sukuna, awaken Senku + Sukuna (needs a Legendary+ crest on both), Auto Crest on all four, Auto Hatch pets until a mythic pet drops, then it switches Autoplay to Raid: Twin Devils (Normal). Winning drops the medals that awaken Yuno + Asta.")
+	local c = Card(F.kaitunPage, "Kaitun", "ON: get Yuno + Asta, team = Senku / Yuno / Asta / Sukuna, awaken Senku + Sukuna (needs a Legendary+ crest on both), Auto Crest on all four, Auto Hatch pets until a mythic pet drops, then it switches Autoplay to Raid: Gun Devil (Normal).")
 	MakeToggle("Kaitun", "kaitun", c)
 end
 do
@@ -2043,7 +2043,7 @@ end)
 -- leftover xp and scroll counts, which are written back into the local data like the game does. Max 30 calls per pass.
 -- WHAT: Kaitun = one switch that drives the other features through a fixed plan. Every pass it pins the settings the plan needs
 -- (starter hunt, team Senku/Yuno/Asta/Sukuna, awaken all four, crest Legendary+ on Senku + Sukuna), and once the four are owned,
--- Senku + Sukuna are awakened and both wear a Legendary+ crest, it sets Autoplay to Raid / Twin Devils (Normal, difficulty is fixed to
+-- Senku + Sukuna are awakened and both wear a Legendary+ crest, it sets Autoplay to Raid / Gun Devil (Normal, difficulty is fixed to
 -- normal in playOnce). WHY: raid wins drop the awakening medals Yuno + Asta need (Defs.MedalBoss = rb_twin for both), and awakening
 -- them is already covered by Auto Awaken, so nothing else has to change. Before that it leaves Autoplay alone.
 A.KAITUN = { "Stone World Scientist", "Wind Spirit Mage", "Anti-Magic Swordsman", "Cursed King" } -- slot 1-4 = Back L, Back R, Front R, Front L
@@ -2079,13 +2079,13 @@ function A.kaitunOnce()
 	end
 	if not ready then return "kaitun: building (hunt / crest / awaken)" end
 	local boss
-	for _, o in ipairs(A.opt.raid) do if o[1] == "rb_twin" or o[2] == "Twin Devils" then boss = o[1]; break end end
-	if not boss then return "kaitun: Twin Devils raid not found" end
+	for _, o in ipairs(A.opt.raid) do if o[1] == "raid_gun" or o[2] == "Gun Devil" then boss = o[1]; break end end
+	if not boss then return "kaitun: Gun Devil raid not found" end
 	if not (S.autoplay and S.mode == "Raid" and S.raidBoss == boss) then
 		S.autoplay, S.mode, S.raidBoss = true, "Raid", boss
-		return "kaitun: raid Twin Devils on"
+		return "kaitun: raid Gun Devil on"
 	end
-	return "kaitun: raiding Twin Devils for medals"
+	return "kaitun: raiding Gun Devil"
 end
 task.spawn(function()
 	task.wait(18)
