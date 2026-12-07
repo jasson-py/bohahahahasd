@@ -2,8 +2,8 @@
   auto retry / next, secret boss accept, claim rewards, redeem codes, webhook. UI comes from GUI_Template.lua. ]]
 
 -- version scheme: 2 digits (1.1) = public release, 3 digits (1.0.7) = private build
-local NAME, TITLE, VERSION = "NCL HUB APL", "NCL HUB", "v1.0.53"
--- (v1.0.53: Kaitun Giorno instead of Sukuna, config migration)
+local NAME, TITLE, VERSION = "NCL HUB APL", "NCL HUB", "v1.0.54"
+-- (v1.0.54: Kaitun leaves old raids while building, no saved Raid mode at load)
 local DIR = "NCL HUB/APL" -- config folder in the executor workspace
 local SCRIPT_URL = "https://raw.githubusercontent.com/jasson-py/bohahahahasd/main/Bolahsau.lua"
 local DISCORD_INVITE ="https://discord.gg/SuKX7Gc4B4"
@@ -59,6 +59,8 @@ local function applyConfig(t)
 end
 pcall(function() applyConfig(HttpService:JSONDecode(readfile(SAVE))) end)
 if migrated then S.kaitun = true end -- old config (or none newer): switch Kaitun on so nothing has to be set again
+-- Kaitun decides when Raid starts (only once the heroes are ready), so a Raid mode saved by an older version must not run at load
+if S.kaitun and S.mode == "Raid" then S.mode = "Infinite" end
 S.running = false
 S.autoSummon = false -- spends gems, so it never resumes by itself after a reload; turn it on by hand
 S.autoCrest = false -- spends crest tokens, same rule
@@ -2090,11 +2092,13 @@ function A.kaitunOnce()
 	end
 	if not ready then
 		-- not ready yet: farm Infinite for gems / scrolls / ore (a saved Raid mode from an old config must not run yet)
-		if not (S.autoplay and S.mode == "Infinite") then
-			local wasRaid = S.mode == "Raid"
-			S.autoplay, S.mode = true, "Infinite"
-			if wasRaid then A.invoke("Raid", "leave") end -- leave a raid party, or the server keeps refusing the next mode
-			return "kaitun: farming Infinite (building: hunt / crest / awaken)"
+		S.autoplay, S.mode = true, "Infinite"
+		-- a raid started before (old version, old config, auto raid) keeps running and the server refuses Infinite while in its party:
+		-- leave it. Harmless when not in a party. Every 10 s, not every pass.
+		if os.clock() - (A.kaitunLeaveAt or 0) > 10 then
+			A.kaitunLeaveAt = os.clock()
+			A.invoke("Raid", "leave")
+			A.fire("Setting", "raidAuto", false) -- the game's own Auto Raid would start the next raid by itself
 		end
 		return "kaitun: farming Infinite (building: hunt / crest / awaken)"
 	end
