@@ -2,7 +2,7 @@
   auto retry / next, secret boss accept, claim rewards, redeem codes, webhook. UI comes from GUI_Template.lua. ]]
 
 -- version scheme: 2 digits (1.1) = public release, 3 digits (1.0.7) = private build
-local NAME, TITLE, VERSION = "NCL HUB APL", "NCL HUB", "v1.0.30"
+local NAME, TITLE, VERSION = "NCL HUB APL", "NCL HUB", "v1.0.31"
 local DIR = "NCL HUB/APL" -- config folder in the executor workspace
 local SCRIPT_URL = "https://raw.githubusercontent.com/jasson-py/bohahahahasd/main/Bolahsau.lua"
 local DISCORD_INVITE ="https://discord.gg/SuKX7Gc4B4"
@@ -25,7 +25,7 @@ local S = {
 	autoSummon = false, banner = "Standard", tier = "Normal", summonCount = "10", stopMythic = true, banHeroes = "", skipAnim = true, hideSummon = true,
 	autoSpeed = true, speed = "2x", autoBattle = true, secretBoss = true, resultAction = "Auto Next",
 	autoplay = false, mode = "Infinite", storyStage = "1", storyDiff = "NORMAL", raidBoss = "", rushId = "", elemKey = "",
-	autoTeam = true, autoTutorial = true, autoStarter = true, cfgPaste = "", autoFuse = false, antiAfk = true, autoRejoin = true, hookAlerts = true, hookDrops = true, dropMin = "Mythic",
+	autoTeam = true, autoTutorial = true, autoStarter = true, autoLevel = true, cfgPaste = "", autoFuse = false, antiAfk = true, autoRejoin = true, hookAlerts = true, hookDrops = true, dropMin = "Mythic",
 	autoHatch = false, hatchCount = "10", autoSell = false, sellRarity = "Rare,Epic",
 	autoApply = true, autoCrest = false, crestHero = "", crestRarity = "Mythic",
 	autoClaim = true, autoIndex = true, autoRedeem = true, codes = "",
@@ -931,6 +931,7 @@ end
 do
 	local c = Card(homePage, "Hero Upgrades", "Spends spare copies as +1 grade (the APPLY +1 button) every 30 s.")
 	MakeToggle("Auto Apply +1", "autoApply", c)
+	MakeToggle("Auto Level Up (team, XP scrolls)", "autoLevel", c)
 end
 do
 	-- hero list = the heroes you own right now (reload the script after unlocking new ones)
@@ -1899,6 +1900,66 @@ task.spawn(function()
 			wait, status = w or 1, msg or status
 		end
 		task.wait(wait)
+	end
+end)
+
+-- WHAT: spend XP scrolls on the team's heroes until each hits its level cap. Level "scroll" (hero, scroll id, 1 or 10 scrolls) is the call
+-- the game's USE 1 / USE 10 buttons send. Biggest scroll first, x10 while 10 or more are left; the reply carries the new level,
+-- leftover xp and scroll counts, which are written back into the local data like the game does. Max 30 calls per pass.
+A.lvBlocked = {}
+function A.levelOnce()
+	local UI = A.req(A.Client, "UI")
+	local d = UI and UI.Data and UI.Data()
+	local B = A.Defs.Balance
+	if not (d and B and B.Scrolls and type(d.scrolls) == "table") then return 0 end
+	local calls = 0
+	for _, key in ipairs(table.clone(d.team or {})) do
+		while S.autoLevel and calls < 30 do
+			local lv, cap = A.Defs.LevelOf(d, key)
+			if lv >= cap or A.lvBlocked[key] == lv then break end
+			local id
+			for i = #B.Scrolls, 1, -1 do -- large, medium, small
+				if (d.scrolls[B.Scrolls[i].id] or 0) > 0 then id = B.Scrolls[i].id; break end
+			end
+			if not id then return calls end -- no scrolls left at all
+			local r = A.invoke("Level", "scroll", key, id, d.scrolls[id] >= 10 and 10 or 1)
+			calls += 1
+			if not (r and r.ok) then A.lvBlocked[key] = lv; break end -- refused (cap / awaken needed): skip until its level changes
+			d.lv = d.lv or {}; d.cxp = d.cxp or {}
+			d.lv[key] = r.lv
+			d.cxp[key] = (r.cxp or 0) > 0 and r.cxp or nil
+			d.scrolls = r.scrolls or d.scrolls
+			task.wait(0.4)
+		end
+	end
+	return calls
+end
+task.spawn(function()
+	task.wait(12)
+	while alive do
+		if S.autoLevel then
+			local ok, n = pcall(A.levelOnce)
+			if ok and n > 0 then status = "hero level up x" .. n elseif not ok then status = "level error: " .. tostring(n) end
+		end
+		task.wait(10)
+	end
+end)
+
+-- WHAT: keep the game's Skip Animation / Hide Summons options at what the toggles say, whether or not Auto Summon or any other
+-- feature is on (the other resend sits behind S.running). The game's own summon screen reads them from its local data (opts), so they
+-- are set there too, not only sent to the server. Both need the game's auto-skip pass; without it the game ignores them.
+task.spawn(function()
+	task.wait(5)
+	while alive do
+		pcall(function()
+			local UI = A.req(A.Client, "UI")
+			local d = UI and UI.Data and UI.Data()
+			if not d then return end
+			d.opts = d.opts or {}
+			if d.opts.skipSummon ~= S.skipAnim then d.opts.skipSummon = S.skipAnim; A.fire("Setting", "opt", { "skipSummon", S.skipAnim }) end
+			if d.opts.hideSummon ~= S.hideSummon then d.opts.hideSummon = S.hideSummon; A.fire("Setting", "opt", { "hideSummon", S.hideSummon }) end
+		end)
+		task.wait(5)
 	end
 end)
 
