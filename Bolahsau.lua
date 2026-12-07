@@ -2,8 +2,8 @@
   auto retry / next, secret boss accept, claim rewards, redeem codes, webhook. UI comes from GUI_Template.lua. ]]
 
 -- version scheme: 2 digits (1.1) = public release, 3 digits (1.0.7) = private build
-local NAME, TITLE, VERSION = "NCL HUB APL", "NCL HUB", "v1.0.45"
--- (v1.0.45: Auto Gear + @everyone ping for Limited/Secret gear)
+local NAME, TITLE, VERSION = "NCL HUB APL", "NCL HUB", "v1.0.46"
+-- (v1.0.46: Auto Gear only for Yuno + Asta)
 local DIR = "NCL HUB/APL" -- config folder in the executor workspace
 local SCRIPT_URL = "https://raw.githubusercontent.com/jasson-py/bohahahahasd/main/Bolahsau.lua"
 local DISCORD_INVITE ="https://discord.gg/SuKX7Gc4B4"
@@ -948,7 +948,7 @@ do
 	MakeDropdown("Slot 4 (Front L)", "slot4", A.opt.hero, c)
 end
 do
-	local c = Card(F.teamPage, "Auto Gear", "Keeps the best gear on the 4 heroes in your party (2 slots each, best items to the first hero). Gear that is not in the bag or worn by someone else gets moved over.")
+	local c = Card(F.teamPage, "Auto Gear", "Keeps the best gear on Yuno and Asta only (2 slots each, best items to Yuno). Gear worn by someone else gets moved over.")
 	MakeToggle("Auto Equip Gear", "autoGear", c)
 end
 do
@@ -2122,7 +2122,8 @@ function A.gearOnce()
 	end)
 	local used, calls = {}, 0
 	d.equip = d.equip or {}
-	for _, hero in ipairs(d.team) do
+	for _, hero in ipairs(A.STARTERS) do -- only Yuno + Asta get gear (Yuno first = best items); the rest of the party is left alone
+		if d.owned and d.owned[hero] == nil then continue end
 		local picked = {}
 		for slot = 1, Meta.GearSlots do
 			local best
