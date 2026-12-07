@@ -2,7 +2,7 @@
   auto retry / next, secret boss accept, claim rewards, redeem codes, webhook. UI comes from GUI_Template.lua. ]]
 
 -- version scheme: 2 digits (1.1) = public release, 3 digits (1.0.7) = private build
-local NAME, TITLE, VERSION = "NCL HUB APL", "NCL HUB", "v1.0.40"
+local NAME, TITLE, VERSION = "NCL HUB APL", "NCL HUB", "v1.0.41"
 local DIR = "NCL HUB/APL" -- config folder in the executor workspace
 local SCRIPT_URL = "https://raw.githubusercontent.com/jasson-py/bohahahahasd/main/Bolahsau.lua"
 local DISCORD_INVITE ="https://discord.gg/SuKX7Gc4B4"
@@ -26,7 +26,8 @@ local S = {
 	autoSpeed = true, speed = "2x", autoBattle = true, secretBoss = true, resultAction = "Auto Next",
 	autoplay = false, mode = "Infinite", storyStage = "1", storyDiff = "NORMAL", raidBoss = "", rushId = "", elemKey = "",
 	autoTeam = true, slot1 = "(keep)", slot2 = "(keep)", slot3 = "(keep)", slot4 = "(keep)", autoTutorial = true, autoStarter = true, autoLevel = true, autoAwaken = true, awakenHeroes = "", cfgPaste = "", autoFuse = false, antiAfk = true, autoRejoin = true, hookAlerts = true, hookDrops = true, dropMin = "Mythic",
-	autoHatch = false, hatchCount = "10", autoSell = false, sellRarity = "Rare,Epic",
+	autoHatch = true, hatchCount = "10", autoSell = true, sellRarity = "Rare,Epic", autoPet = true,
+	autoCook = true, autoEat = true, cookFoods = "", eatFood = "(best in bag)",
 	autoApply = true, autoCrest = false, crestHeroes = "", crestRarity = "Mythic",
 	autoClaim = true, autoIndex = true, autoRedeem = true, codes = "",
 	webhookUrl = "https://discord.com/api/webhooks/1248284574719410200/ULLbGj9g-V6CXgsBFKIax5XJFEr2itCGKzuZOfCY_zPb2HKDLRS0CZ-gd0FV6l2fIXE8", pingId = "", hookMythic = true, hookSecret = true,
@@ -915,6 +916,7 @@ do
 	local c = Card(petPage, "Hatch Eggs", "Hatches pet eggs without the animation, as many per call as you pick.")
 	MakeToggle("Auto Hatch Egg", "autoHatch", c)
 	MakeDropdown("Eggs per hatch", "hatchCount", { { "1" }, { "5" }, { "10" } }, c)
+	MakeToggle("Auto Use Best Pet", "autoPet", c)
 end
 do
 	local c = Card(petPage, "Sell Pets", "Sells the pets from each hatch that have one of the rarities ticked below. Keeps the equipped pet, shiny, starred and first-of-a-kind pets.")
@@ -942,6 +944,22 @@ do
 	local c = Card(F.teamPage, "Auto Awaken", "Pick the heroes to awaken. They get XP scrolls up to the level cap, then awaken by themselves (gems, or a medal: crafted with ore when the game allows it).")
 	MakeToggle("Auto Awaken", "autoAwaken", c)
 	MakeMultiDropdown("Heroes to awaken", "awakenHeroes", A.opt.heroPick, c)
+end
+do
+	-- food names for the Kitchen pickers; A.mealId maps a name back to the game's food id
+	local Ramen = A.req(A.Shared, "Ramen")
+	A.mealId = {}
+	local cookOpts, eatOpts = {}, { { "(best in bag)", "" } }
+	for _, m in ipairs(Ramen and Ramen.Meals or {}) do
+		A.mealId[m.name] = m.id
+		cookOpts[#cookOpts + 1] = { m.name, "" }
+		eatOpts[#eatOpts + 1] = { m.name, "" }
+	end
+	local c = Card(gamePage, "Kitchen", "Auto Cook cooks as many foods as your ingredients allow (best food first). Auto Eat keeps a food running: the chosen one, or the best in your bag, topped up to 5 h.")
+	MakeToggle("Auto Cook", "autoCook", c)
+	MakeMultiDropdown("Foods to cook (none = all)", "cookFoods", cookOpts, c)
+	MakeToggle("Auto Eat", "autoEat", c)
+	MakeDropdown("Food to eat", "eatFood", eatOpts, c)
 end
 do
 	local c = Card(gamePage, "New Account", "On a fresh account: takes the free x10 summon and finishes the tutorial (+500 gems) by itself. Does nothing once the tutorial is done.")
@@ -1532,12 +1550,22 @@ function A.hatchOnce()
 	local d = UI and UI.Data and UI.Data()
 	if not (Pets and d) then return 5, "hatch: game data missing" end
 	local eggs = Pets.Eggs(d, "egg")
+	if A.hasMythicPet(d, Pets) then S.autoHatch = false; return 10, "hatch: already have a mythic pet, Auto Hatch off" end
 	if eggs <= 0 then A.alert("noeggs", "Out of pet eggs"); return 10, "hatch: no eggs" end
 	local n = math.min(tonumber(S.hatchCount) or 10, eggs, tonumber(Pets.HatchMany) or 10)
 	local r = A.invoke("Pet", "hatch", n)
 	if not (r and r.ok and r.results) then return 10, "hatch: " .. tostring(r and r.msg or "no reply") end
 	Pets.AddEggs(d, "egg", (tonumber(r.eggs) or (eggs - n)) - eggs) -- keep the local egg count equal to the server's
 	local ids = {}
+	for _, p in ipairs(r.results) do -- a mythic (or better) pet: tell Discord and stop hatching
+		local def = Pets.Def(p.key)
+		if def and (def.rarity or 1) >= 4 then
+			S.autoHatch = false
+			task.spawn(A.hook, "", { { title = "🐾 Mythic pet hatched: " .. tostring(def.name or p.key), color = 0xE74C3C,
+				fields = { { name = "Account", value = A.acctText(), inline = true } },
+				footer = { text = "NCL HUB • Anime Pixel Legends" }, timestamp = DateTime.now():ToIsoDate() } })
+		end
+	end
 	if S.autoSell then
 		for _, p in ipairs(r.results) do
 			local def = Pets.Def(p.key)
@@ -2058,6 +2086,123 @@ task.spawn(function()
 	end
 end)
 
+-- WHAT: does the account own a pet of Mythic rarity or better (pet rarity index 4 = Mythic, 5 Secret, 6 Divine)? Auto Hatch stops once it does.
+function A.hasMythicPet(d, Pets)
+	for _, it in pairs(d.petBag or {}) do
+		local def = Pets.Def(it.k)
+		if def and (def.rarity or 1) >= 4 then return true end
+	end
+	return false
+end
+
+-- WHAT: always have the best pet equipped. Best = highest rarity, then most stars, then shiny. Pet "equip" (pet id) is what the game's
+-- EQUIP button sends. Only switches when another pet is strictly better, so it never flips between equals.
+function A.petOnce()
+	local Pets = A.req(A.Shared, "Pets")
+	local UI = A.req(A.Client, "UI")
+	local d = UI and UI.Data and UI.Data()
+	if not (Pets and d and type(d.petBag) == "table") then return end
+	local function score(it)
+		local def = Pets.Def(it.k)
+		return (def and def.rarity or 0) * 1e6 + (tonumber(it.st) or 0) * 1e3 + (it.sh ~= nil and 1 or 0)
+	end
+	local bestId, best = nil, -1
+	for id, it in pairs(d.petBag) do
+		local s = score(it)
+		if s > best then bestId, best = id, s end
+	end
+	local cur = d.petBag[d.petId]
+	if not bestId or bestId == d.petId or (cur and score(cur) >= best) then return end
+	local r = A.invoke("Pet", "equip", bestId)
+	if r and r.ok ~= false then
+		d.petId = bestId
+		local def = Pets.Def(d.petBag[bestId].k)
+		return "pet equipped: " .. tostring(def and def.name or bestId)
+	end
+end
+
+-- WHAT: Kitchen. Cook = Ramen "cook" (meal id, amount), Eat = Ramen "eat" (meal id, replace?). Data: d.ingr (ingredients), d.foods (food bag),
+-- d.meal = { k = food id, untilT = end time }. Food lasts 1 h each, the same food stacks up to Ramen.MaxTime (5 h), one food at a time.
+-- Cook: for each wanted food (best first) cook as many as the ingredients allow. Eat: keep the chosen food (or the best one in the bag)
+-- running, topping it up while a whole extra hour still fits under the 5 h cap; a different food that is still active is never replaced.
+function A.cookOnce()
+	local Ramen = A.req(A.Shared, "Ramen")
+	local UI = A.req(A.Client, "UI")
+	local d = UI and UI.Data and UI.Data()
+	if not (Ramen and d and type(d.ingr) == "table") then return end
+	local want = {}
+	for nm in tostring(S.cookFoods):gmatch("[^,]+") do want[A.mealId[nm] or ""] = true end
+	local any = next(want) ~= nil
+	local cooked = {}
+	for i = #Ramen.Meals, 1, -1 do -- best food first
+		local m = Ramen.Meals[i]
+		if not any or want[m.id] then
+			local n = Ramen.MaxCook(d, m.id)
+			if n > 0 then
+				local r = A.invoke("Ramen", "cook", m.id, n)
+				if r and r.ok then
+					d.foods = d.foods or {}
+					d.foods[m.id] = (d.foods[m.id] or 0) + n
+					for ing, c in pairs(m.cost) do d.ingr[ing] = math.max(0, (d.ingr[ing] or 0) - c * n) end -- local copy, next pass sees what is left
+					cooked[#cooked + 1] = n .. " " .. m.name
+				end
+				task.wait(0.5)
+			end
+		end
+	end
+	if #cooked > 0 then return "cooked " .. table.concat(cooked, ", ") end
+end
+-- WHAT: call a game module function at the identity of a normal game script (2). Ramen.Meal / Ramen.Now require other game modules, which
+-- throws "Cannot require a non-RobloxScript module" from the executor identity (same issue as Meta.TeamPower in the team code).
+function A.game(fn, ...)
+	local old = getthreadidentity and getthreadidentity() or 8
+	if setthreadidentity then setthreadidentity(2) end
+	local out = table.pack(pcall(fn, ...))
+	if setthreadidentity then setthreadidentity(old) end
+	if not out[1] then error(out[2], 0) end
+	return table.unpack(out, 2, out.n)
+end
+function A.eatOnce()
+	local Ramen = A.req(A.Shared, "Ramen")
+	local UI = A.req(A.Client, "UI")
+	local d = UI and UI.Data and UI.Data()
+	if not (Ramen and d) then return end
+	local target = A.mealId[S.eatFood]
+	if not target then -- "(best in bag)"
+		for i = #Ramen.Meals, 1, -1 do
+			if Ramen.Food(d, Ramen.Meals[i].id) > 0 then target = Ramen.Meals[i].id; break end
+		end
+	end
+	if not target or Ramen.Food(d, target) < 1 then return end
+	local cur, left = A.game(Ramen.Meal, d)
+	if cur and not (cur.id == target and left + Ramen.Duration <= Ramen.MaxTime) then return end
+	local r = A.invoke("Ramen", "eat", target, false)
+	if r and r.ok then
+		d.foods[target] = Ramen.Food(d, target) - 1
+		d.meal = { k = target, untilT = A.game(Ramen.Now) + math.min(Ramen.MaxTime, (cur and left or 0) + Ramen.Duration) }
+		return "ate " .. Ramen.MealById[target].name
+	end
+end
+task.spawn(function()
+	task.wait(16)
+	local lastCook = 0
+	while alive do
+		if S.autoPet then
+			local ok, msg = pcall(A.petOnce)
+			if not ok then status = "pet error: " .. tostring(msg) elseif msg then status = msg end
+		end
+		if S.autoEat then
+			local ok, msg = pcall(A.eatOnce)
+			if not ok then status = "eat error: " .. tostring(msg) elseif msg then status = msg end
+		end
+		if S.autoCook and os.clock() - lastCook > 30 then
+			lastCook = os.clock()
+			local ok, msg = pcall(A.cookOnce)
+			if not ok then status = "cook error: " .. tostring(msg) elseif msg then status = msg end
+		end
+		task.wait(10)
+	end
+end)
 -- WHAT: +1 loop, own thread (a hanging claim / summon call in the other loops must not stop it). Works with or without Auto Summon:
 -- every 5 s it spends whatever spare copies exist, so a fresh duplicate from a pull gets applied soon after.
 task.spawn(function()
