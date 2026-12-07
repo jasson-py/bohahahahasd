@@ -2,8 +2,8 @@
   auto retry / next, secret boss accept, claim rewards, redeem codes, webhook. UI comes from GUI_Template.lua. ]]
 
 -- version scheme: 2 digits (1.1) = public release, 3 digits (1.0.7) = private build
-local NAME, TITLE, VERSION = "NCL HUB APL", "NCL HUB", "v1.0.62"
--- (v1.0.62: bonus hunt no 5 min wait)
+local NAME, TITLE, VERSION = "NCL HUB APL", "NCL HUB", "v1.0.63"
+-- (v1.0.63: trade only hero / Limited+Secret gear / Beast Egg)
 local DIR = "NCL HUB/APL" -- config folder in the executor workspace
 local SCRIPT_URL = "https://raw.githubusercontent.com/jasson-py/bohahahahasd/main/Bolahsau.lua"
 local DISCORD_INVITE ="https://discord.gg/SuKX7Gc4B4"
@@ -2379,10 +2379,10 @@ do
 	end
 end
 function A.tradeSendOnce()
-	local Meta = A.req(A.Shared, "Meta")
+	local Meta, Equip, Pets = A.req(A.Shared, "Meta"), A.req(A.Shared, "Equip"), A.req(A.Shared, "Pets")
 	local UI = A.req(A.Client, "UI")
 	local d = UI and UI.Data and UI.Data()
-	if not (Meta and d and type(d.owned) == "table") then return 5 end
+	if not (Meta and Equip and Pets and d and type(d.owned) == "table") then return 5 end
 	if d.tradeOk == false then return 30, "trade: not available in this region" end
 	if tostring(S.tradeTo) == "" then return 10, "trade: set the receiver name" end
 	local st = A.trade.state
@@ -2390,11 +2390,12 @@ function A.tradeSendOnce()
 	if st and type(st.you) == "table" then
 		for _, g in ipairs(st.you.gear or {}) do inTrade[g.id] = true end
 		for _, k in ipairs(st.you.chars or {}) do inTrade["c:" .. k] = true end
+		for _, e in ipairs(st.you.eggs or {}) do inTrade["e:" .. tostring(e.k)] = tonumber(e.n) or 0 end
 	end
 	local cand = {} -- { category, key }
 	if S.tradeGear and type(d.gear) == "table" then
 		for id, g in pairs(d.gear) do
-			if Meta.GearTradeable(g) and not (g.lk or Meta.Wearer(d, id) or inTrade[id]) then cand[#cand + 1] = { "gear", id } end
+			if (tonumber(g.r) or 0) >= Equip.LIMITED and Meta.GearTradeable(g) and not (g.lk or Meta.Wearer(d, id) or inTrade[id]) then cand[#cand + 1] = { "gear", id } end
 		end
 	end
 	local inTeam = {}
@@ -2403,6 +2404,10 @@ function A.tradeSendOnce()
 		local k = A.heroKey[nm]
 		if k and d.owned[k] ~= nil and not inTeam[k] and not inTrade["c:" .. k] and A.Defs.CharTradeable(k) then cand[#cand + 1] = { "char", k } end
 	end
+	-- best egg = Beast Egg (the plain Pet Egg is never sent); the whole stack goes in one add
+	local beast = (tonumber(Pets.Eggs(d, "beast")) or 0) - (inTrade["e:beast"] or 0)
+	if beast > 0 then cand[#cand + 1] = { "egg", "beast", beast } end
+	-- nothing worth sending (no picked hero, no Limited/Secret gear, no Beast Egg): no trade request at all
 	if not st then
 		if #cand == 0 then return 10 end
 		if os.clock() - A.trade.askedAt < 20 then return 2 end -- asked a moment ago, waiting for the answer
@@ -2420,7 +2425,7 @@ function A.tradeSendOnce()
 	local added = 0
 	for _, c in ipairs(cand) do
 		if added >= 8 or A.trade.full then break end
-		local r = A.invoke("Trade", "add", c[1], c[2])
+		local r = A.invoke("Trade", "add", c[1], c[2], c[3])
 		if r and r.ok then added += 1 else A.trade.full = true end -- refused (offer is full / not tradeable): stop adding
 		task.wait(0.3)
 	end
