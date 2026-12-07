@@ -2,8 +2,8 @@
   auto retry / next, secret boss accept, claim rewards, redeem codes, webhook. UI comes from GUI_Template.lua. ]]
 
 -- version scheme: 2 digits (1.1) = public release, 3 digits (1.0.7) = private build
-local NAME, TITLE, VERSION = "NCL HUB APL", "NCL HUB", "v1.0.46"
--- (v1.0.46: Auto Gear only for Yuno + Asta)
+local NAME, TITLE, VERSION = "NCL HUB APL", "NCL HUB", "v1.0.47"
+-- (v1.0.47: instant raid replay)
 local DIR = "NCL HUB/APL" -- config folder in the executor workspace
 local SCRIPT_URL = "https://raw.githubusercontent.com/jasson-py/bohahahahasd/main/Bolahsau.lua"
 local DISCORD_INVITE ="https://discord.gg/SuKX7Gc4B4"
@@ -26,7 +26,7 @@ local S = {
 	autoSummon = false, banner = "Standard", tier = "Normal", summonCount = "10", stopMythic = true, banHeroes = "", skipAnim = true, hideSummon = true,
 	autoSpeed = true, speed = "2x", autoBattle = true, secretBoss = true, resultAction = "Auto Next",
 	autoplay = false, mode = "Infinite", storyStage = "1", storyDiff = "NORMAL", raidBoss = "", rushId = "", elemKey = "",
-	kaitun = false, autoGear = true, autoTeam = true, slot1 ="(keep)", slot2 = "(keep)", slot3 = "(keep)", slot4 = "(keep)", autoTutorial = true, autoStarter = true, autoLevel = true, autoAwaken = true, awakenHeroes = "", cfgPaste = "", autoFuse = false, antiAfk = true, autoRejoin = true, hookAlerts = true, hookDrops = true, dropMin = "Mythic",
+	kaitun = false, raidFast = true, autoGear = true, autoTeam = true, slot1 ="(keep)", slot2 = "(keep)", slot3 = "(keep)", slot4 = "(keep)", autoTutorial = true, autoStarter = true, autoLevel = true, autoAwaken = true, awakenHeroes = "", cfgPaste = "", autoFuse = false, antiAfk = true, autoRejoin = true, hookAlerts = true, hookDrops = true, dropMin = "Mythic",
 	autoHatch = true, hatchCount = "10", autoSell = true, sellRarity = "Rare,Epic", autoPet = true,
 	autoCook = true, autoEat = true, cookFoods = "", eatFood = "(none)",
 	autoApply = true, autoCrest = false, crestHeroes = "", crestRarity = "Mythic",
@@ -1033,6 +1033,7 @@ end
 do
 	local c = A.modeCard("Raid", "Raid", "Creates a solo raid on the boss below and starts it.")
 	MakeDropdown("Boss", "raidBoss", A.opt.raid, c)
+	MakeToggle("Instant replay (skip the result wait)", "raidFast", c)
 end
 do
 	local c = A.modeCard("Boss Rush", "Boss Rush", "Starts the rush below once its cooldown is over.")
@@ -2190,6 +2191,31 @@ task.spawn(function()
 		local ok, err = pcall(A.gearWatch)
 		if not ok then status = "gear watch error: " .. tostring(err) end
 		task.wait(5)
+	end
+end)
+-- WHAT: instant raid replay. The game shows a "RAID CLEARED" window and only starts the next raid after its own countdown (Raid.AutoDelay,
+-- 5 s); the server also refuses a new raid ("already in a party") until the party is left. The window's LEAVE button sends Raid "back",
+-- so as soon as the window shows up this sends back + create + start straight away (tested: the server takes all three in ~0.2 s).
+-- Only while Autoplay is on in Raid mode; 3 s lock so one result window is handled once.
+local raidFastAt = 0
+task.spawn(function()
+	task.wait(10)
+	while alive do
+		if S.raidFast and S.autoplay and S.mode == "Raid" and os.clock() - raidFastAt > 3 then
+			local pg = game:GetService("Players").LocalPlayer:FindFirstChild("PlayerGui")
+			local win = pg and pg:FindFirstChild("RaidResult", true)
+			if win and win:IsA("GuiObject") and win.Visible then
+				raidFastAt = os.clock()
+				pcall(function()
+					A.invoke("Raid", "back")
+					local r = A.invoke("Raid", "create", 1, S.raidBoss)
+					if r and r.ok then A.invoke("Raid", "start") end
+					win.Visible = false
+					status = "raid: instant replay"
+				end)
+			end
+		end
+		task.wait(0.4)
 	end
 end)
 A.lvBlocked = {}
