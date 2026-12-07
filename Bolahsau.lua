@@ -2,8 +2,8 @@
   auto retry / next, secret boss accept, claim rewards, redeem codes, webhook. UI comes from GUI_Template.lua. ]]
 
 -- version scheme: 2 digits (1.1) = public release, 3 digits (1.0.7) = private build
-local NAME, TITLE, VERSION = "NCL HUB APL", "NCL HUB", "v1.0.49"
--- (v1.0.49: Auto Sell Gear)
+local NAME, TITLE, VERSION = "NCL HUB APL", "NCL HUB", "v1.0.50"
+-- (v1.0.50: gear for whole party, sell plan C/E all + Legendary B/C/D)
 local DIR = "NCL HUB/APL" -- config folder in the executor workspace
 local SCRIPT_URL = "https://raw.githubusercontent.com/jasson-py/bohahahahasd/main/Bolahsau.lua"
 local DISCORD_INVITE ="https://discord.gg/SuKX7Gc4B4"
@@ -26,7 +26,7 @@ local S = {
 	autoSummon = false, banner = "Standard", tier = "Normal", summonCount = "10", stopMythic = true, banHeroes = "", skipAnim = true, hideSummon = true,
 	autoSpeed = true, speed = "2x", autoBattle = true, secretBoss = true, resultAction = "Auto Next",
 	autoplay = false, mode = "Infinite", storyStage = "1", storyDiff = "NORMAL", raidBoss = "", rushId = "", elemKey = "",
-	kaitun = false, raidFast = true, autoSellGear = true, sellGearRarity = "Common,Epic", autoGear = true, autoTeam = true, slot1 ="(keep)", slot2 = "(keep)", slot3 = "(keep)", slot4 = "(keep)", autoTutorial = true, autoStarter = true, autoLevel = true, autoAwaken = true, awakenHeroes = "", cfgPaste = "", autoFuse = false, antiAfk = true, autoRejoin = true, hookAlerts = true, hookDrops = true, dropMin = "Mythic",
+	kaitun = false, raidFast = true, autoSellGear = true, autoGear = true, autoTeam = true, slot1 ="(keep)", slot2 = "(keep)", slot3 = "(keep)", slot4 = "(keep)", autoTutorial = true, autoStarter = true, autoLevel = true, autoAwaken = true, awakenHeroes = "", cfgPaste = "", autoFuse = false, antiAfk = true, autoRejoin = true, hookAlerts = true, hookDrops = true, dropMin = "Mythic",
 	autoHatch = true, hatchCount = "10", autoSell = true, sellRarity = "Rare,Epic", autoPet = true,
 	autoCook = true, autoEat = true, cookFoods = "", eatFood = "(none)",
 	autoApply = true, autoCrest = false, crestHeroes = "", crestRarity = "Mythic",
@@ -948,13 +948,12 @@ do
 	MakeDropdown("Slot 4 (Front L)", "slot4", A.opt.hero, c)
 end
 do
-	local c = Card(F.teamPage, "Auto Gear", "Keeps the best gear on Yuno and Asta only (2 slots each, best items to Yuno). Gear worn by someone else gets moved over.")
+	local c = Card(F.teamPage, "Auto Gear", "Keeps the best gear on your party (2 slots each): Yuno gets the best items, then Asta, then the other heroes. Gear worn by someone else gets moved over.")
 	MakeToggle("Auto Equip Gear", "autoGear", c)
 end
 do
-	local c = Card(F.teamPage, "Auto Sell Gear", "Sells gear of the picked rarities as it drops (the game's own auto sell) and clears what is already in the bag. Worn and locked pieces stay. Limited / Secret gear is never sold.")
+	local c = Card(F.teamPage, "Auto Sell Gear", "Sells Common and Epic gear, plus Legendary rolled B / C / D (keeps S and A), and all Mythic is kept. It uses the game's own auto sell as it drops and clears what is already in the bag. Worn and locked pieces stay. Limited / Secret gear is never sold.")
 	MakeToggle("Auto Sell Gear", "autoSellGear", c)
-	MakeMultiDropdown("Rarities to sell", "sellGearRarity", { { "Common", "" }, { "Epic", "" }, { "Legendary", "" }, { "Mythic", "" } }, c)
 end
 do
 	local c = Card(F.teamPage, "Auto Awaken", "Pick the heroes to awaken. They get XP scrolls up to the level cap, then awaken by themselves (gems, or a medal: crafted with ore when the game allows it).")
@@ -2128,7 +2127,11 @@ function A.gearOnce()
 	end)
 	local used, calls = {}, 0
 	d.equip = d.equip or {}
-	for _, hero in ipairs(A.STARTERS) do -- only Yuno + Asta get gear (Yuno first = best items); the rest of the party is left alone
+	-- order: Yuno, Asta (best items), then the rest of the party in team order
+	local order, seen = {}, {}
+	for _, hero in ipairs(A.STARTERS) do order[#order + 1] = hero; seen[hero] = true end
+	for _, hero in ipairs(d.team) do if not seen[hero] then order[#order + 1] = hero; seen[hero] = true end end
+	for _, hero in ipairs(order) do
 		if d.owned and d.owned[hero] == nil then continue end
 		local picked = {}
 		for slot = 1, Meta.GearSlots do
@@ -2235,20 +2238,17 @@ function A.sellGearOnce()
 	local d = UI and UI.Data and UI.Data()
 	if not (Meta and d and type(d.gear) == "table") then return end
 	local all = table.concat(Meta.AutoSellTiers)
-	local edit, rars = {}, {}
-	for _, row in ipairs(Meta.AutoSellRows) do edit[row.key] = all end -- default: keep every grade
-	for nm in tostring(S.sellGearRarity):gmatch("[^,]+") do
-		local g = A.GEARSELL[nm]
-		if g then edit[g[1]] = ""; rars[g[2]] = true end
-	end
+	-- the plan: Common + Epic sold completely, Legendary keeps grades S + A (B, C, D sold), Mythic kept completely
+	local edit = { common = "", epic = "", legendary = "SA", mythic = all }
 	local sig = HttpService:JSONEncode({ edit.common, edit.epic, edit.legendary, edit.mythic })
 	if sig ~= A.gearKeepSent then
 		local r = A.invoke("Gear", "autokeep", edit)
 		if r and r.ok then A.gearKeepSent = sig; d.autoKeep = Meta.AutoKeep(edit) end
 	end
-	local ids = {}
+	local ids, keep = {}, Meta.AutoKeep(edit)
 	for id, g in pairs(d.gear) do
-		if rars[g.r] and not (g.lk or Meta.Wearer(d, id)) then ids[#ids + 1] = id end
+		-- Meta.AutoSold = the game's own test "would this piece be auto-sold" (rarity + roll grade against the keep table)
+		if Meta.AutoSold(keep, g) and not (g.lk or Meta.Wearer(d, id)) then ids[#ids + 1] = id end
 		if #ids >= 40 then break end
 	end
 	if #ids == 0 then return end
