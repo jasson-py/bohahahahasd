@@ -2,7 +2,8 @@
   auto retry / next, secret boss accept, claim rewards, redeem codes, webhook. UI comes from GUI_Template.lua. ]]
 
 -- version scheme: 2 digits (1.1) = public release, 3 digits (1.0.7) = private build
-local NAME, TITLE, VERSION = "NCL HUB APL", "NCL HUB", "v1.0.44"
+local NAME, TITLE, VERSION = "NCL HUB APL", "NCL HUB", "v1.0.45"
+-- (v1.0.45: Auto Gear + @everyone ping for Limited/Secret gear)
 local DIR = "NCL HUB/APL" -- config folder in the executor workspace
 local SCRIPT_URL = "https://raw.githubusercontent.com/jasson-py/bohahahahasd/main/Bolahsau.lua"
 local DISCORD_INVITE ="https://discord.gg/SuKX7Gc4B4"
@@ -25,7 +26,7 @@ local S = {
 	autoSummon = false, banner = "Standard", tier = "Normal", summonCount = "10", stopMythic = true, banHeroes = "", skipAnim = true, hideSummon = true,
 	autoSpeed = true, speed = "2x", autoBattle = true, secretBoss = true, resultAction = "Auto Next",
 	autoplay = false, mode = "Infinite", storyStage = "1", storyDiff = "NORMAL", raidBoss = "", rushId = "", elemKey = "",
-	kaitun = false, autoTeam = true, slot1 ="(keep)", slot2 = "(keep)", slot3 = "(keep)", slot4 = "(keep)", autoTutorial = true, autoStarter = true, autoLevel = true, autoAwaken = true, awakenHeroes = "", cfgPaste = "", autoFuse = false, antiAfk = true, autoRejoin = true, hookAlerts = true, hookDrops = true, dropMin = "Mythic",
+	kaitun = false, autoGear = true, autoTeam = true, slot1 ="(keep)", slot2 = "(keep)", slot3 = "(keep)", slot4 = "(keep)", autoTutorial = true, autoStarter = true, autoLevel = true, autoAwaken = true, awakenHeroes = "", cfgPaste = "", autoFuse = false, antiAfk = true, autoRejoin = true, hookAlerts = true, hookDrops = true, dropMin = "Mythic",
 	autoHatch = true, hatchCount = "10", autoSell = true, sellRarity = "Rare,Epic", autoPet = true,
 	autoCook = true, autoEat = true, cookFoods = "", eatFood = "(none)",
 	autoApply = true, autoCrest = false, crestHeroes = "", crestRarity = "Mythic",
@@ -945,6 +946,10 @@ do
 	MakeDropdown("Slot 2 (Back R)", "slot2", A.opt.hero, c)
 	MakeDropdown("Slot 3 (Front R)", "slot3", A.opt.hero, c)
 	MakeDropdown("Slot 4 (Front L)", "slot4", A.opt.hero, c)
+end
+do
+	local c = Card(F.teamPage, "Auto Gear", "Keeps the best gear on the 4 heroes in your party (2 slots each, best items to the first hero). Gear that is not in the bag or worn by someone else gets moved over.")
+	MakeToggle("Auto Equip Gear", "autoGear", c)
 end
 do
 	local c = Card(F.teamPage, "Auto Awaken", "Pick the heroes to awaken. They get XP scrolls up to the level cap, then awaken by themselves (gems, or a medal: crafted with ore when the game allows it).")
@@ -2046,7 +2051,7 @@ function A.kaitunOnce()
 	local d = UI and UI.Data and UI.Data()
 	local Crests = A.req(A.Shared, "Crests")
 	if not (d and Crests and type(d.owned) == "table") then return "kaitun: waiting for data" end
-	S.autoStarter, S.autoTeam, S.autoLevel, S.autoAwaken = true, true, true, true
+	S.autoStarter, S.autoTeam, S.autoLevel, S.autoAwaken, S.autoGear = true, true, true, true, true
 	S.slot1, S.slot2, S.slot3, S.slot4 = A.KAITUN[1], A.KAITUN[2], A.KAITUN[3], A.KAITUN[4]
 	S.awakenHeroes = table.concat(A.KAITUN, ",")
 	-- pets: keep Auto Hatch on until a mythic pet is owned (hatchOnce switches it off itself when it gets one), best pet equipped, Rare/Epic sold
@@ -2089,6 +2094,100 @@ task.spawn(function()
 			if not ok then status = "kaitun error: " .. tostring(msg) elseif msg then status = msg end
 			refresh()
 		end
+		task.wait(5)
+	end
+end)
+-- WHAT: Auto Gear. Puts the best gear in the 2 gear slots of every hero in the party. Data: d.gear[id] = item { t = def id, r = rarity,
+-- l = level }, d.equip[hero] = { slot1 id, slot2 id } ("" = empty). Call = Gear "equip" (hero, slot, item id), what the EQUIP ITEM
+-- button sends; it moves the item here if another hero wears it. Rank = the game's own bag order (rarity, map tier, level, quality).
+-- Heroes get items in party order (first hero = best items), and one hero never gets two items with the same name (the game refuses
+-- it). Max 4 calls per pass; a pass with nothing to change costs no server call.
+function A.gearOnce()
+	local Equip, Meta = A.req(A.Shared, "Equip"), A.req(A.Shared, "Meta")
+	local UI = A.req(A.Client, "UI")
+	local d = UI and UI.Data and UI.Data()
+	if not (Equip and Meta and d and type(d.gear) == "table" and type(d.team) == "table") then return end
+	local items = {}
+	for id, g in pairs(d.gear) do
+		local df = Equip.Is(g) and Equip.Def(g.t)
+		if df then items[#items + 1] = { id = id, g = g, tier = Equip.Maps[df.map] and Equip.Maps[df.map].tier or 0, q = Equip.Quality(g) or 0, name = Meta.GearName(g) } end
+	end
+	if #items == 0 then return end
+	table.sort(items, function(a, b)
+		if a.g.r ~= b.g.r then return a.g.r > b.g.r end
+		if a.tier ~= b.tier then return a.tier > b.tier end
+		if (a.g.l or 0) ~= (b.g.l or 0) then return (a.g.l or 0) > (b.g.l or 0) end
+		if a.q ~= b.q then return a.q > b.q end
+		return a.id < b.id -- stable tie-break, so the plan never flips between equal items
+	end)
+	local used, calls = {}, 0
+	d.equip = d.equip or {}
+	for _, hero in ipairs(d.team) do
+		local picked = {}
+		for slot = 1, Meta.GearSlots do
+			local best
+			for _, it in ipairs(items) do
+				if not used[it.id] and not picked[it.name] then best = it; break end
+			end
+			if not best then break end
+			used[best.id], picked[best.name] = true, true
+			local cur = d.equip[hero] and d.equip[hero][slot]
+			if cur ~= best.id and calls < 4 then
+				local r = A.invoke("Gear", "equip", hero, slot, best.id)
+				calls += 1
+				if r and r.ok then
+					local from, fslot = Meta.Wearer(d, best.id) -- local copy: the item left its old owner
+					if from then d.equip[from][fslot] = "" end
+					d.equip[hero] = d.equip[hero] or { "", "" }
+					d.equip[hero][slot] = best.id
+				end
+				task.wait(0.5)
+			end
+		end
+	end
+	if calls > 0 then return "gear: equipped " .. calls .. " item(s)" end
+end
+task.spawn(function()
+	task.wait(20)
+	while alive do
+		if S.autoGear then
+			local ok, msg = pcall(A.gearOnce)
+			if not ok then status = "gear error: " .. tostring(msg) elseif msg then status = msg end
+		end
+		task.wait(10)
+	end
+end)
+-- WHAT: Discord @everyone ping when a new gear piece of rarity Limited (6) or higher (Secret 7, Divine 8) lands in the bag.
+-- HOW: remember every gear id seen; the first pass only fills that list (what you already own is not "new"), later passes announce
+-- ids that were not there before. Follows the Secret webhook toggle (hookSecret).
+A.gearSeen = nil
+function A.gearWatch()
+	local Equip, Meta = A.req(A.Shared, "Equip"), A.req(A.Shared, "Meta")
+	local UI = A.req(A.Client, "UI")
+	local d = UI and UI.Data and UI.Data()
+	if not (Equip and Meta and d and type(d.gear) == "table") then return end
+	local first = A.gearSeen == nil
+	A.gearSeen = A.gearSeen or {}
+	for id, g in pairs(d.gear) do
+		if not A.gearSeen[id] then
+			A.gearSeen[id] = true
+			if not first and S.hookSecret and (g.r or 0) >= (Equip.LIMITED or 6) then
+				local df = Equip.Def(g.t)
+				local rar = Meta.GearRarities and Meta.GearRarities[g.r]
+				task.spawn(A.hook, "", { {
+					title = "⚔️ " .. string.upper(rar and rar.name or "RARE") .. " GEAR: " .. tostring(df and df.name or g.t), color = 0xFF4DD2,
+					description = df and df.pname and ("Passive: " .. df.pname) or nil,
+					fields = { { name = "Account", value = A.acctText(), inline = true }, { name = "Quality", value = tostring(Equip.Quality(g) or "?"), inline = true } },
+					footer = { text = "NCL HUB • Anime Pixel Legends" }, timestamp = DateTime.now():ToIsoDate() } }, true)
+			end
+		end
+	end
+end
+task.spawn(function()
+	task.wait(8)
+	while alive do
+		local ok, err = pcall(A.gearWatch)
+		if not ok then status = "gear watch error: " .. tostring(err) end
 		task.wait(5)
 	end
 end)
