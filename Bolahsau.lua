@@ -2,8 +2,8 @@
   auto retry / next, secret boss accept, claim rewards, redeem codes, webhook. UI comes from GUI_Template.lua. ]]
 
 -- version scheme: 2 digits (1.1) = public release, 3 digits (1.0.7) = private build
-local NAME, TITLE, VERSION = "NCL HUB APL", "NCL HUB", "v1.0.83"
--- (v1.0.83: summon stops once all 4 owned)
+local NAME, TITLE, VERSION = "NCL HUB APL", "NCL HUB", "v1.0.84"
+-- (v1.0.84: bag-full sell, Abyss after Mythic crest+gear, trade sends plain eggs)
 local DIR = "NCL HUB/APL" -- config folder in the executor workspace
 local SCRIPT_URL = "https://raw.githubusercontent.com/jasson-py/bohahahahasd/main/Bolahsau.lua"
 local DISCORD_INVITE ="https://discord.gg/SuKX7Gc4B4"
@@ -2112,14 +2112,14 @@ A.EIGHT = { "tempest", "flamemask", "windspirit", "antimagic", "braid", "scienti
 -- who gets the best gear first: Choe, then Rimuru, Unohana, Aqua, then the rest
 A.GEARORDER = { "flamemask", "tempest", "braid", "watergod", "windspirit", "antimagic", "scientist", "golden" }
 -- WHAT: true when every hero in `keys` is owned and wears 2 pieces of Legendary (r 4) or better.
-function A.gearFull(d, keys, minLv)
+function A.gearFull(d, keys, minLv, minR)
 	local Meta = A.req(A.Shared, "Meta")
 	if not (Meta and type(d.gear) == "table" and type(d.equip) == "table") then return false end
 	for _, k in ipairs(keys) do
 		if d.owned[k] == nil then return false end
 		for slot = 1, Meta.GearSlots do
 			local g = d.gear[d.equip[k] and d.equip[k][slot] or ""]
-			if not (g and (tonumber(g.r) or 0) >= 4 and (tonumber(g.l) or 0) >= (minLv or 0)) then return false end
+			if not (g and (tonumber(g.r) or 0) >= (minR or 4) and (tonumber(g.l) or 0) >= (minLv or 0)) then return false end
 		end
 	end
 	return true
@@ -2172,6 +2172,17 @@ function A.kaitunOnce()
 	if wantCrest and (tonumber(d.crestTokens) or 0) >= 1 and not S.autoCrest then
 		S.crestHeroes = "Stone World Scientist,Golden Gangstar,Wind Spirit Mage,Anti-Magic Swordsman," .. table.concat(A.END, ",")
 		S.crestRarity, S.autoCrest = "Legendary", true
+	end
+	-- after Legendary crests: roll Mythic crests, Choe + Rimuru first, then Unohana + Aqua (Crests.Rarities 4 = Mythic)
+	if not wantCrest and (tonumber(d.crestTokens) or 0) >= 1 and not S.autoCrest then
+		for _, k in ipairs(A.ENDKEYS) do
+			local cur = d.crests and d.crests[k] and Crests.Defs[d.crests[k]]
+			if d.owned[k] ~= nil and not (cur and cur.r >= 4) then
+				S.crestHeroes = "Masked Flame Swordswoman,Tempest Slime,Braided Captain,Water Goddess"
+				S.crestRarity, S.autoCrest = "Mythic", true
+				break
+			end
+		end
 	end
 	-- Kaitun keeps Taiyaki cooking and being eaten all the time
 	S.autoCook, S.autoEat, S.cookFoods, S.eatFood = true, true, "TAIYAKI", "TAIYAKI"
@@ -2238,8 +2249,21 @@ function A.kaitunOnce()
 			A.invoke("Raid", "leave") -- the running Normal raid ends; the replay loop starts the next one on Nightmare
 		end
 	end
+	-- Abyss (difficulty 3): Choe + Rimuru both wear a Mythic crest and 2 Mythic +5 gear pieces (latched)
+	if A.kaitunEnd and not A.kaitunAbyss and A.gearFull(d, { "flamemask", "tempest" }, 5, 5) then
+		local ok = true
+		for _, k in ipairs({ "flamemask", "tempest" }) do
+			local cur = d.crests and d.crests[k] and Crests.Defs[d.crests[k]]
+			if not (cur and cur.r >= 4) then ok = false end
+		end
+		if ok then
+			A.kaitunAbyss = true
+			A.invoke("Raid", "leave") -- the running Nightmare raid ends; the next one starts on Abyss
+		end
+	end
 	A.raidDiff = 1
 	if A.kaitunEnd then want, label, A.raidDiff = "raid_gun", "Gun Devil NIGHTMARE (endgame party)", 2 end
+	if A.kaitunAbyss then label, A.raidDiff = "Gun Devil ABYSS (endgame party)", 3 end
 	local boss
 	for _, o in ipairs(A.opt.raid) do if o[1] == want then boss = o[1]; break end end
 	if not boss then return "kaitun: raid " .. label .. " not found" end
@@ -2484,6 +2508,12 @@ function A.sellGearOnce()
 	-- Legendary is only sold once all 8 heroes (both parties) wear 2 Legendary+ pieces each; until then every Legendary is kept as gear stock
 	local full = A.gearFull(d, A.EIGHT)
 	local edit = { common = "", epic = "", legendary = full and "S" or all, mythic = all }
+	-- bag nearly full: a full bag salvages NEW drops (a Secret/Limited could be lost), so make room: stop keeping Legendary, keep
+	-- only Mythic S/A, and below sell the unworn unlocked pieces, worst first, until 15 slots are free
+	local count, cap = 0, tonumber(Meta.BagCap(d)) or 100
+	for _ in pairs(d.gear) do count += 1 end
+	local pressure = count >= cap - 10
+	if pressure then edit.legendary, edit.mythic = "", "SA" end
 	local sig = HttpService:JSONEncode({ edit.common, edit.epic, edit.legendary, edit.mythic })
 	if sig ~= A.gearKeepSent then
 		local r = A.invoke("Gear", "autokeep", edit)
@@ -2494,6 +2524,24 @@ function A.sellGearOnce()
 		-- Meta.AutoSold = the game's own test "would this piece be auto-sold" (rarity + roll grade against the keep table)
 		if Meta.AutoSold(keep, g) and not (g.lk or Meta.Wearer(d, id)) then ids[#ids + 1] = id end
 		if #ids >= 40 then break end
+	end
+	if pressure and #ids < count - (cap - 15) then
+		-- still too full: add unworn unlocked Legendary/Mythic pieces (lowest rarity, then lowest level first); Limited/Secret/Divine never
+		local extra, have = {}, {}
+		for _, id in ipairs(ids) do have[id] = true end
+		for id, g in pairs(d.gear) do
+			local r = tonumber(g.r) or 0
+			if not have[id] and r >= 1 and r <= 5 and not (g.lk or Meta.Wearer(d, id)) then extra[#extra + 1] = id end
+		end
+		table.sort(extra, function(a, b)
+			local ga, gb = d.gear[a], d.gear[b]
+			if ga.r ~= gb.r then return ga.r < gb.r end
+			return (tonumber(ga.l) or 0) < (tonumber(gb.l) or 0)
+		end)
+		for _, id in ipairs(extra) do
+			if #ids >= math.min(40, count - (cap - 15)) then break end
+			ids[#ids + 1] = id
+		end
 	end
 	if #ids == 0 then return end
 	local r = A.invoke("Gear", "salvagemany", ids)
@@ -2588,8 +2636,8 @@ function A.tradeSendOnce()
 			if n > 0 then cand[#cand + 1] = { "egg", stk.key, n } end
 		end
 	end
-	-- Beast Egg (the plain Pet Egg is never sent) and Mythic Tokens: the whole stack goes in one add
-	for _, key in ipairs({ "beast", "mtoken" }) do
+	-- Beast Egg, plain Pet Egg (sacrifice for the auction) and Mythic Tokens: the whole stack goes in one add
+	for _, key in ipairs({ "beast", "egg", "mtoken" }) do
 		local n = (tonumber(Pets.Eggs(d, key)) or 0) - (inTrade["e:" .. key] or 0)
 		if n > 0 then cand[#cand + 1] = { "egg", key, n } end
 	end
