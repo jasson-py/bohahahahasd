@@ -2,8 +2,8 @@
   auto retry / next, secret boss accept, claim rewards, redeem codes, webhook. UI comes from GUI_Template.lua. ]]
 
 -- version scheme: 2 digits (1.1) = public release, 3 digits (1.0.7) = private build
-local NAME, TITLE, VERSION = "NCL HUB APL", "NCL HUB", "v1.0.75"
--- (v1.0.75: trade sends all tradeable heroes)
+local NAME, TITLE, VERSION = "NCL HUB APL", "NCL HUB", "v1.0.76"
+-- (v1.0.76: blank accept-from = accept all)
 local DIR = "NCL HUB/APL" -- config folder in the executor workspace
 local SCRIPT_URL = "https://raw.githubusercontent.com/jasson-py/bohahahahasd/main/Bolahsau.lua"
 local DISCORD_INVITE ="https://discord.gg/SuKX7Gc4B4"
@@ -54,6 +54,8 @@ local function applyConfig(t)
 		if migrated and not KEEP[k] then continue end
 		-- an empty saved webhook must not wipe the built-in default: old configs saved "" before the default existed
 		if k == "webhookUrl" and v == "" and DEFAULT[k] ~= "" then continue end
+		-- "Spinystt" in Accept-from was the old auto-filled default; blank now means accept everyone
+		if k == "tradeFrom" and v == "Spinystt" then continue end
 		-- when the built-in default is the relay, a raw Discord webhook saved by an older version (the leaked one) is dropped for the relay
 		if k == "webhookUrl" and DEFAULT[k] ~= "" and type(v) == "string" and v:find("discord.com/api/webhooks", 1, true) then continue end
 		if DEFAULT[k] ~= nil and type(v) == type(DEFAULT[k]) then S[k] = v end
@@ -68,7 +70,6 @@ S.autoSummon = false -- spends gems, so it never resumes by itself after a reloa
 S.autoCrest = false -- spends crest tokens, same rule
 S.autoTrade = true -- on by default; only sends Limited/Secret gear, picked heroes and Beast Eggs, and only to the receiver below
 if S.tradeTo == "" then S.tradeTo = "Spinystt" end -- default receiver / trusted sender
-if S.tradeFrom == "" then S.tradeFrom = "Spinystt" end -- moves items to another account, same rule
 -- the receiver account itself must accept, not send to itself
 if tostring(S.tradeTo):lower() == player.Name:lower() then S.tradeRole = "Receive" end
 if S.banner ~= "Standard" then S.banner = "Limited: Clover Rivals" end -- older configs stored a banner id; only these two banners exist in the menu now
@@ -970,7 +971,7 @@ do
 	MakeToggle("Auto Trade", "autoTrade", c)
 	A.segment("Role", "tradeRole", { { "Send" }, { "Receive" } }, c)
 	MakeInput("Receiver name (Send role)", "tradeTo", c)
-	MakeInput("Accept trades from (Receive role, names split by commas)", "tradeFrom", c)
+	MakeInput("Accept trades from (Receive role, names split by commas; blank = accept everyone)", "tradeFrom", c)
 	MakeToggle("Send gear (tradeable, not worn, not locked)", "tradeGear", c)
 	MakeMultiDropdown("Send these heroes (none picked = all tradeable heroes you do not need)", "tradeHeroes", A.opt.heroPick, c)
 end
@@ -2452,13 +2453,15 @@ function A.nameIn(list, nm)
 	end
 	return false
 end
+-- Receive role: a blank "Accept trades from" list means accept everyone (the receiver adds nothing, so a trade can only give it items)
+function A.fromOk(nm) return tostring(S.tradeFrom):match("%S") == nil or A.nameIn(S.tradeFrom, nm) end
 function A.tradeEvent(kind, data)
 	if not S.autoTrade then return end
-	if kind == "request" and S.tradeRole == "Receive" and type(data) == "table" and A.nameIn(S.tradeFrom, data.from) then
+	if kind == "request" and S.tradeRole == "Receive" and type(data) == "table" and A.fromOk(data.from) then
 		task.spawn(A.invoke, "Trade", "yes", data.fromId)
 	elseif kind == "open" or kind == "update" then
 		A.trade.state = data
-		if S.tradeRole == "Receive" and type(data) == "table" and A.nameIn(S.tradeFrom, data.partner) and data.themReady and not data.youReady then
+		if S.tradeRole == "Receive" and type(data) == "table" and A.fromOk(data.partner) and data.themReady and not data.youReady then
 			task.spawn(A.invoke, "Trade", "ready", true)
 		end
 	elseif kind == "done" or kind == "closed" or kind == "failed" or kind == "declined" then
