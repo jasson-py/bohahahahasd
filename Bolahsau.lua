@@ -2,8 +2,8 @@
   auto retry / next, secret boss accept, claim rewards, redeem codes, webhook. UI comes from GUI_Template.lua. ]]
 
 -- version scheme: 2 digits (1.1) = public release, 3 digits (1.0.7) = private build
-local NAME, TITLE, VERSION = "NCL HUB APL", "NCL HUB", "v1.0.69"
--- (v1.0.69: team set before raid create)
+local NAME, TITLE, VERSION = "NCL HUB APL", "NCL HUB", "v1.0.70"
+-- (v1.0.70: kaitun status shows what blocks the raid)
 local DIR = "NCL HUB/APL" -- config folder in the executor workspace
 local SCRIPT_URL = "https://raw.githubusercontent.com/jasson-py/bohahahahasd/main/Bolahsau.lua"
 local DISCORD_INVITE ="https://discord.gg/SuKX7Gc4B4"
@@ -2119,16 +2119,19 @@ function A.kaitunOnce()
 	local legend = 3
 	for i, r in ipairs(Crests.Rarities or {}) do if r.name == "Legendary" then legend = i end end
 	local ready, noCrest = true, false
+	local why = {} -- what still blocks the raid, shown in the status line
+	local function nm(k) return A.heroName[k] or (A.Defs.Chars[k] and A.Defs.Chars[k].name) or k end
 	for _, k in ipairs(need) do
 		local cur = d.crests and d.crests[k] and Crests.Defs[d.crests[k]]
-		if d.owned[k] == nil or not (d.evo and d.evo[k]) then ready = false end
-		if not (cur and cur.r >= legend) then ready = false; if d.owned[k] ~= nil then noCrest = true end end
+		if d.owned[k] == nil then ready = false; why[#why + 1] = nm(k) .. " not owned"
+		elseif not (d.evo and d.evo[k]) then ready = false; why[#why + 1] = nm(k) .. " not awakened" end
+		if not (cur and cur.r >= legend) then ready = false; why[#why + 1] = nm(k) .. " crest < Legendary"; if d.owned[k] ~= nil then noCrest = true end end
 	end
-	for _, k in ipairs(A.STARTERS) do if d.owned[k] == nil then ready = false end end
+	for _, k in ipairs(A.STARTERS) do if d.owned[k] == nil then ready = false; why[#why + 1] = nm(k) .. " not owned" end end
 	-- minimum hero levels before any raid: Yuno + Asta 60 (their cap before awakening), Senku + Giorno 75 (cap 80 once awakened)
 	for _, lvReq in ipairs({ { "windspirit", 60 }, { "antimagic", 60 }, { "scientist", 75 }, { "golden", 75 } }) do
 		local lv = d.owned[lvReq[1]] ~= nil and A.Defs.LevelOf(d, lvReq[1]) or 0
-		if (tonumber(lv) or 0) < lvReq[2] then ready = false end
+		if (tonumber(lv) or 0) < lvReq[2] then ready = false; why[#why + 1] = nm(lvReq[1]) .. " Lv" .. tostring(lv) .. "/" .. lvReq[2] end
 	end
 	-- crest all four (Senku + Sukuna first); only Senku + Sukuna gate the raid, Yuno + Asta get theirs as tokens come in
 	local wantCrest = false
@@ -2176,7 +2179,7 @@ function A.kaitunOnce()
 			A.invoke("Raid", "leave")
 			A.fire("Setting", "raidAuto", false) -- the game's own Auto Raid would start the next raid by itself
 		end
-		return "kaitun: farming Infinite (building: hunt / crest / awaken)"
+		return "kaitun: farming Infinite, waiting: " .. (#why > 0 and table.concat(why, "; ") or "data")
 	end
 	-- Twin Devils first: its win drops the Yuno + Asta awakening medals (Defs.MedalBoss = rb_twin). Once both have a medal (or are
 	-- already awakened) Kaitun stays on Gun Devil.
