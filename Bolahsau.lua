@@ -2,8 +2,8 @@
   auto retry / next, secret boss accept, claim rewards, redeem codes, webhook. UI comes from GUI_Template.lua. ]]
 
 -- version scheme: 2 digits (1.1) = public release, 3 digits (1.0.7) = private build
-local NAME, TITLE, VERSION = "NCL HUB APL", "NCL HUB", "v1.0.66"
--- (v1.0.66: codes 100KCCU, 150KCCU)
+local NAME, TITLE, VERSION = "NCL HUB APL", "NCL HUB", "v1.0.67"
+-- (v1.0.67: endgame party, gear upgrade, Nightmare)
 local DIR = "NCL HUB/APL" -- config folder in the executor workspace
 local SCRIPT_URL = "https://raw.githubusercontent.com/jasson-py/bohahahahasd/main/Bolahsau.lua"
 local DISCORD_INVITE ="https://discord.gg/SuKX7Gc4B4"
@@ -26,7 +26,7 @@ local S = {
 	autoSummon = false, banner = "Standard", tier = "Normal", summonCount = "50", stopMythic = true, banHeroes = "", skipAnim = true, hideSummon = true,
 	autoSpeed = true, speed = "2x", autoBattle = true, secretBoss = true, resultAction = "Auto Next",
 	autoplay = false, mode = "Infinite", storyStage = "1", storyDiff = "NORMAL", raidBoss = "", rushId = "", elemKey = "",
-	cfgVer = 1, autoTrade = false, tradeRole = "Send", tradeTo = "", tradeFrom = "", tradeGear = true, tradeHeroes = "", kaitun = false, raidFast = true, autoSellGear = true, autoGear = true, autoTeam = true, slot1 ="(keep)", slot2 = "(keep)", slot3 = "(keep)", slot4 = "(keep)", autoTutorial = true, autoStarter = true, autoLevel = true, autoAwaken = true, awakenHeroes = "", cfgPaste = "", autoFuse = false, antiAfk = true, autoRejoin = true, hookAlerts = true, hookDrops = true, dropMin = "Mythic",
+	cfgVer = 1, autoTrade = false, tradeRole = "Send", tradeTo = "", tradeFrom = "", tradeGear = true, tradeHeroes = "", kaitun = false, raidFast = true, autoUpgradeGear = true, autoSellGear = true, autoGear = true, autoTeam = true, slot1 ="(keep)", slot2 = "(keep)", slot3 = "(keep)", slot4 = "(keep)", autoTutorial = true, autoStarter = true, autoLevel = true, autoAwaken = true, awakenHeroes = "", cfgPaste = "", autoFuse = false, antiAfk = true, autoRejoin = true, hookAlerts = true, hookDrops = true, dropMin = "Mythic",
 	autoHatch = true, hatchCount = "10", autoSell = true, sellRarity = "Rare,Epic", autoPet = true,
 	autoCook = true, autoEat = true, cookFoods = "", eatFood = "(none)",
 	autoApply = true, autoCrest = false, crestHeroes = "", crestRarity = "Mythic",
@@ -973,9 +973,10 @@ end
 do
 	local c = Card(F.teamPage, "Auto Gear", "Keeps the best gear on your party (2 slots each): Yuno gets the best items, then Asta, then the other heroes. Gear worn by someone else gets moved over.")
 	MakeToggle("Auto Equip Gear", "autoGear", c)
+	MakeToggle("Auto Upgrade worn gear to +5", "autoUpgradeGear", c)
 end
 do
-	local c = Card(F.teamPage, "Auto Sell Gear", "Sells Common and Epic gear, plus Legendary rolled A / B / C / D (keeps only S), and all Mythic is kept. It uses the game's own auto sell as it drops and clears what is already in the bag. Worn and locked pieces stay. Limited / Secret gear is never sold.")
+	local c = Card(F.teamPage, "Auto Sell Gear", "Sells Common and Epic gear. Legendary is kept until all 8 heroes (both parties) wear 2 Legendary+ pieces each; after that Legendary rolled A / B / C / D is sold too (keeps only S). All Mythic is kept. It uses the game's own auto sell as it drops and clears what is already in the bag. Worn and locked pieces stay. Limited / Secret gear is never sold.")
 	MakeToggle("Auto Sell Gear", "autoSellGear", c)
 end
 do
@@ -1458,7 +1459,7 @@ function A.playOnce()
 	elseif m == "Infinite" then
 		return A.invoke("Story", "leave") -- leaving a story map drops you back into infinite waves
 	elseif m == "Raid" then
-		local r = A.invoke("Raid", "create", 1, S.raidBoss) -- ponytail: difficulty fixed to 1, add a dropdown if needed
+		local r = A.raidCreate() -- difficulty = A.raidDiff (1 Normal; Kaitun sets 2 for the endgame party)
 		return r and r.ok and A.invoke("Raid", "start") or r
 	elseif m == "Boss Rush" then
 		return A.invoke("Rush", "start", tonumber(S.rushId) or S.rushId)
@@ -2074,14 +2075,40 @@ end)
 -- normal in playOnce). WHY: raid wins drop the awakening medals Yuno + Asta need (Defs.MedalBoss = rb_twin for both), and awakening
 -- them is already covered by Auto Awaken, so nothing else has to change. Before that it farms Infinite.
 A.KAITUN = { "Stone World Scientist", "Wind Spirit Mage", "Anti-Magic Swordsman", "Golden Gangstar" } -- slot 1-4 = Back L, Back R, Front R, Front L
-A.BONUS = { "tempest", "flamemask" } -- Tempest Slime (Rimuru) + Masked Flame Swordswoman (Choe), both in the Standard featured pool
+-- ENDGAME party (the second party): Choe (flamemask) + Rimuru (tempest) are mythics from the Standard featured pool, Unohana (braid,
+-- the tank) + Aqua (watergod) are normal Standard pulls. Slot order = Back L, Back R, Front R, Front L.
+A.END = { "Masked Flame Swordswoman", "Tempest Slime", "Braided Captain", "Water Goddess" }
+A.ENDKEYS = { "flamemask", "tempest", "braid", "watergod" }
+-- all 8 heroes, in the order they get gear: endgame damage dealers, then the first party, then the tank and the healer
+A.EIGHT = { "tempest", "flamemask", "windspirit", "antimagic", "braid", "scientist", "golden", "watergod" }
+-- WHAT: true when every hero in `keys` is owned and wears 2 pieces of Legendary (r 4) or better.
+function A.gearFull(d, keys)
+	local Meta = A.req(A.Shared, "Meta")
+	if not (Meta and type(d.gear) == "table" and type(d.equip) == "table") then return false end
+	for _, k in ipairs(keys) do
+		if d.owned[k] == nil then return false end
+		for slot = 1, Meta.GearSlots do
+			local g = d.gear[d.equip[k] and d.equip[k][slot] or ""]
+			if not (g and (tonumber(g.r) or 0) >= 4) then return false end
+		end
+	end
+	return true
+end
+-- WHAT: one raid create call. Nightmare (2) can be refused (locked): then the same boss is created on Normal so the run never stalls.
+function A.raidCreate()
+	local diff = tonumber(A.raidDiff) or 1
+	local r = A.invoke("Raid", "create", diff, S.raidBoss)
+	if diff > 1 and not (r and r.ok) then r = A.invoke("Raid", "create", 1, S.raidBoss) end
+	return r
+end
 function A.kaitunOnce()
 	local UI = A.req(A.Client, "UI")
 	local d = UI and UI.Data and UI.Data()
 	local Crests = A.req(A.Shared, "Crests")
 	if not (d and Crests and type(d.owned) == "table") then return "kaitun: waiting for data" end
 	S.autoStarter, S.autoTeam, S.autoLevel, S.autoAwaken, S.autoGear = true, true, true, true, true
-	S.slot1, S.slot2, S.slot3, S.slot4 = A.KAITUN[1], A.KAITUN[2], A.KAITUN[3], A.KAITUN[4]
+	local team = A.kaitunEnd and A.END or A.KAITUN -- the endgame party takes over once it is ready
+	S.slot1, S.slot2, S.slot3, S.slot4 = team[1], team[2], team[3], team[4]
 	S.awakenHeroes = table.concat(A.KAITUN, ",")
 	-- pets: keep Auto Hatch on until a mythic pet is owned (hatchOnce switches it off itself when it gets one), best pet equipped, Rare/Epic sold
 	local Pets = A.req(A.Shared, "Pets")
@@ -2103,12 +2130,13 @@ function A.kaitunOnce()
 	end
 	-- crest all four (Senku + Sukuna first); only Senku + Sukuna gate the raid, Yuno + Asta get theirs as tokens come in
 	local wantCrest = false
-	for _, k in ipairs({ "scientist", "golden", "windspirit", "antimagic" }) do
+	for _, k in ipairs({ "scientist", "golden", "windspirit", "antimagic", "flamemask", "tempest", "braid", "watergod" }) do
 		local cur = d.crests and d.crests[k] and Crests.Defs[d.crests[k]]
 		if d.owned[k] ~= nil and not (cur and cur.r >= legend) then wantCrest = true end
 	end
 	if wantCrest and (tonumber(d.crestTokens) or 0) >= 1 and not S.autoCrest then
-		S.crestHeroes, S.crestRarity, S.autoCrest = "Stone World Scientist,Golden Gangstar,Wind Spirit Mage,Anti-Magic Swordsman", "Legendary", true
+		S.crestHeroes = "Stone World Scientist,Golden Gangstar,Wind Spirit Mage,Anti-Magic Swordsman," .. table.concat(A.END, ",")
+		S.crestRarity, S.autoCrest = "Legendary", true
 	end
 	-- latch: once ready was reached it stays ready until the script is reloaded. The account data flickers (a field is missing for a
 	-- moment after a sync), and without this one bad read sent Kaitun back to Infinite and out of the raid it was running.
@@ -2117,15 +2145,21 @@ function A.kaitunOnce()
 	-- bonus hunt (only once the raid gate was reached): Standard banner, pulls ONLY while Tempest Slime or Masked Flame Swordswoman is the
 	-- featured hero (banHeroes = every other pool hero pauses the summon), until both are owned; both are then awakened like the main four.
 	if A.kaitunLatch then
-		local missing = false
-		for _, k in ipairs(A.BONUS) do if d.owned[k] == nil then missing = true end end
-		S.awakenHeroes = S.awakenHeroes .. ",Tempest Slime,Masked Flame Swordswoman"
+		local missing, restMissing = false, false
+		for _, k in ipairs({ "tempest", "flamemask" }) do if d.owned[k] == nil then missing = true end end
+		for _, k in ipairs({ "braid", "watergod" }) do if d.owned[k] == nil then restMissing = true end end
+		S.awakenHeroes = S.awakenHeroes .. "," .. table.concat(A.END, ",")
 		if missing then
 			local ban = {}
 			for _, o in ipairs(A.opt.mythic) do if o[1] ~= "Tempest Slime" and o[1] ~= "Masked Flame Swordswoman" then ban[#ban + 1] = o[1] end end
 			S.banner, S.stopMythic, S.banHeroes, S.summonCount = "Standard", false, table.concat(ban, ","), "50"
 			A.bonusOn = true
 			if not S.autoSummon and (tonumber(d.gems) or 0) >= 5000 then S.autoSummon = true end -- x50 costs 5000 gems; below that it just waits
+		elseif restMissing then
+			-- Unohana + Aqua are ordinary Standard pulls, so any featured hero is fine now: no ban list
+			S.banner, S.stopMythic, S.banHeroes, S.summonCount = "Standard", false, "", "50"
+			A.bonusOn = true
+			if not S.autoSummon and (tonumber(d.gems) or 0) >= 5000 then S.autoSummon = true end
 		elseif A.bonusOn or S.banHeroes ~= "" then
 			A.bonusOn, S.autoSummon, S.banHeroes = false, false, ""
 		end
@@ -2151,6 +2185,21 @@ function A.kaitunOnce()
 	if medalsDone then A.kaitunMedals = true end -- same latch: medals consumed by an awaken must not send it back to Twin Devils
 	local want, label = "raid_gun", "Gun Devil"
 	if not (medalsDone or A.kaitunMedals) then want, label = "rb_twin", "Twin Devils (medals)" end
+	-- endgame: all four endgame heroes owned, awakened, Legendary+ crest, and 2 Legendary+ gear pieces each -> that party goes to
+	-- Gun Devil on NIGHTMARE. Latched like the other gates.
+	if not A.kaitunEnd then
+		local ok = A.gearFull(d, A.ENDKEYS)
+		for _, k in ipairs(A.ENDKEYS) do
+			local cur = d.crests and d.crests[k] and Crests.Defs[d.crests[k]]
+			if d.owned[k] == nil or not (d.evo and d.evo[k]) or not (cur and cur.r >= legend) then ok = false end
+		end
+		if ok then
+			A.kaitunEnd = true
+			A.invoke("Raid", "leave") -- the running Normal raid ends; the replay loop starts the next one on Nightmare
+		end
+	end
+	A.raidDiff = 1
+	if A.kaitunEnd then want, label, A.raidDiff = "raid_gun", "Gun Devil NIGHTMARE (endgame party)", 2 end
 	local boss
 	for _, o in ipairs(A.opt.raid) do if o[1] == want then boss = o[1]; break end end
 	if not boss then return "kaitun: raid " .. label .. " not found" end
@@ -2186,7 +2235,15 @@ function A.gearOnce()
 	local items = {}
 	for id, g in pairs(d.gear) do
 		local df = Equip.Is(g) and Equip.Def(g.t)
-		if df then items[#items + 1] = { id = id, g = g, tier = Equip.Maps[df.map] and Equip.Maps[df.map].tier or 0, q = Equip.Quality(g) or 0, name = Meta.GearName(g) } end
+		if df then
+			-- dps = how many of its stats are damage stats, tank = how many are survival stats (decides who it suits)
+			local dps, tank = 0, 0
+			for _, st in ipairs(df.stats or {}) do
+				if st == "atk" or st == "crit" or st == "critDmg" or st == "sp" or st == "spd" or st == "ls" then dps += 1
+				elseif st == "hp" or st == "dr" or st == "dodge" then tank += 1 end
+			end
+			items[#items + 1] = { id = id, g = g, tier = Equip.Maps[df.map] and Equip.Maps[df.map].tier or 0, q = Equip.Quality(g) or 0, name = Meta.GearName(g), dps = dps, tank = tank }
+		end
 	end
 	if #items == 0 then return end
 	table.sort(items, function(a, b)
@@ -2198,22 +2255,28 @@ function A.gearOnce()
 	end)
 	local used, calls = {}, 0
 	d.equip = d.equip or {}
-	-- order: Yuno, Asta (best items), then the rest of the party in team order
+	-- order: the 8 heroes of both parties (A.EIGHT: Rimuru, Choe, Yuno, Asta, Unohana, Senku, Giorno, Aqua), then anyone else in the team.
+	-- Unowned heroes are skipped, so before the endgame heroes drop this is Yuno, Asta, Senku, Giorno like before.
+	-- Within the same rarity the damage dealers prefer damage stats (ATK / crit / special) and the tank (Unohana) prefers HP / defense.
 	local order, seen = {}, {}
-	for _, hero in ipairs(A.STARTERS) do order[#order + 1] = hero; seen[hero] = true end
+	for _, hero in ipairs(A.EIGHT) do order[#order + 1] = hero; seen[hero] = true end
 	for _, hero in ipairs(d.team) do if not seen[hero] then order[#order + 1] = hero; seen[hero] = true end end
 	for _, hero in ipairs(order) do
 		if d.owned and d.owned[hero] == nil then continue end
 		local picked = {}
+		local isTank = hero == "braid"
 		for slot = 1, Meta.GearSlots do
-			local best
-			for _, it in ipairs(items) do
-				if not used[it.id] and not picked[it.name] then best = it; break end
+			local best, bestFit
+			for _, it in ipairs(items) do -- items are already in the game's bag order, so the first of equal rarity + fit wins
+				if not used[it.id] and not picked[it.name] then
+					local fit = isTank and (it.tank - it.dps) or (hero == "watergod" and 0 or (it.dps - it.tank))
+					if not best or it.g.r > best.g.r or (it.g.r == best.g.r and fit > bestFit) then best, bestFit = it, fit end
+				end
 			end
 			if not best then break end
 			used[best.id], picked[best.name] = true, true
 			local cur = d.equip[hero] and d.equip[hero][slot]
-			if cur ~= best.id and calls < 4 then
+			if cur ~= best.id and calls < 8 then
 				local r = A.invoke("Gear", "equip", hero, slot, best.id)
 				calls += 1
 				if r and r.ok then
@@ -2226,7 +2289,26 @@ function A.gearOnce()
 			end
 		end
 	end
-	if calls > 0 then return "gear: equipped " .. calls .. " item(s)" end
+	-- upgrade every WORN piece to +5 (Meta.GearMaxLevel) with gems; max 4 upgrades per pass, one that gets refused is skipped until its level changes
+	local ups = 0
+	if S.autoUpgradeGear then
+		A.upBlocked = A.upBlocked or {}
+		for _, hero in ipairs(order) do
+			if d.owned and d.owned[hero] == nil then continue end
+			for slot = 1, Meta.GearSlots do
+				local id = d.equip[hero] and d.equip[hero][slot]
+				local g = id and id ~= "" and d.gear[id]
+				if g and (g.l or 0) < (tonumber(Meta.GearMaxLevel) or 5) and ups < 4 and A.upBlocked[id] ~= (g.l or 0)
+					and (tonumber(d.gems) or 0) >= (tonumber(Meta.UpgradeCost(g)) or 0) then
+					local r = A.invoke("Gear", "upgrade", id)
+					ups += 1
+					if r and r.ok then g.l = (g.l or 0) + 1 else A.upBlocked[id] = g.l or 0 end
+					task.wait(0.4)
+				end
+			end
+		end
+	end
+	if calls > 0 or ups > 0 then return "gear: equipped " .. calls .. ", upgraded " .. ups end
 end
 task.spawn(function()
 	task.wait(20)
@@ -2287,7 +2369,7 @@ task.spawn(function()
 				raidFastAt = os.clock()
 				pcall(function()
 					A.invoke("Raid", "back")
-					local r = A.invoke("Raid", "create", 1, S.raidBoss)
+					local r = A.raidCreate()
 					if r and r.ok then A.invoke("Raid", "start") end
 					win.Visible = false
 					status = "raid: instant replay"
@@ -2310,7 +2392,9 @@ function A.sellGearOnce()
 	if not (Meta and d and type(d.gear) == "table") then return end
 	local all = table.concat(Meta.AutoSellTiers)
 	-- the plan: Common + Epic sold completely, Legendary keeps grade S only (A, B, C, D sold), Mythic kept completely
-	local edit = { common = "", epic = "", legendary = "S", mythic = all }
+	-- Legendary is only sold once all 8 heroes (both parties) wear 2 Legendary+ pieces each; until then every Legendary is kept as gear stock
+	local full = A.gearFull(d, A.EIGHT)
+	local edit = { common = "", epic = "", legendary = full and "S" or all, mythic = all }
 	local sig = HttpService:JSONEncode({ edit.common, edit.epic, edit.legendary, edit.mythic })
 	if sig ~= A.gearKeepSent then
 		local r = A.invoke("Gear", "autokeep", edit)
