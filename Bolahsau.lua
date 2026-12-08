@@ -2,8 +2,8 @@
   auto retry / next, secret boss accept, claim rewards, redeem codes, webhook. UI comes from GUI_Template.lua. ]]
 
 -- version scheme: 2 digits (1.1) = public release, 3 digits (1.0.7) = private build
-local NAME, TITLE, VERSION = "NCL HUB APL", "NCL HUB", "v1.0.71"
--- (v1.0.71: endgame gate: Aqua gear exempt)
+local NAME, TITLE, VERSION = "NCL HUB APL", "NCL HUB", "v1.0.72"
+-- (v1.0.72: webhook via relay)
 local DIR = "NCL HUB/APL" -- config folder in the executor workspace
 local SCRIPT_URL = "https://raw.githubusercontent.com/jasson-py/bohahahahasd/main/Bolahsau.lua"
 local DISCORD_INVITE ="https://discord.gg/SuKX7Gc4B4"
@@ -31,7 +31,7 @@ local S = {
 	autoCook = true, autoEat = true, cookFoods = "", eatFood = "(none)",
 	autoApply = true, autoCrest = false, crestHeroes = "", crestRarity = "Mythic",
 	autoClaim = true, autoIndex = true, autoRedeem = true, codes = "",
-	webhookUrl = "", pingId = "", hookMythic = true, hookSecret = true,
+	webhookUrl = "https://apl-relay.spinyst.workers.dev", pingId = "", hookMythic = true, hookSecret = true,
 }
 local SAVE = DIR .. "/config.json"
 local DEFAULT = HttpService:JSONDecode(HttpService:JSONEncode(S))
