@@ -2,8 +2,8 @@
   auto retry / next, secret boss accept, claim rewards, redeem codes, webhook. UI comes from GUI_Template.lua. ]]
 
 -- version scheme: 2 digits (1.1) = public release, 3 digits (1.0.7) = private build
-local NAME, TITLE, VERSION = "NCL HUB APL", "NCL HUB", "v1.0.70"
--- (v1.0.70: kaitun status shows what blocks the raid)
+local NAME, TITLE, VERSION = "NCL HUB APL", "NCL HUB", "v1.0.71"
+-- (v1.0.71: endgame gate: Aqua gear exempt)
 local DIR = "NCL HUB/APL" -- config folder in the executor workspace
 local SCRIPT_URL = "https://raw.githubusercontent.com/jasson-py/bohahahahasd/main/Bolahsau.lua"
 local DISCORD_INVITE ="https://discord.gg/SuKX7Gc4B4"
@@ -2079,6 +2079,7 @@ A.KAITUN = { "Stone World Scientist", "Wind Spirit Mage", "Anti-Magic Swordsman"
 -- the tank) + Aqua (watergod) are normal Standard pulls. Slot order = Back L, Back R, Front R, Front L.
 A.END = { "Masked Flame Swordswoman", "Tempest Slime", "Braided Captain", "Water Goddess" }
 A.ENDKEYS = { "flamemask", "tempest", "braid", "watergod" }
+A.ENDGEAR = { "flamemask", "tempest", "braid" } -- who must wear full +5 gear before the endgame party goes
 -- all 8 heroes, in the order they get gear: endgame damage dealers, then the first party, then the tank and the healer
 A.EIGHT = { "tempest", "flamemask", "windspirit", "antimagic", "braid", "scientist", "golden", "watergod" }
 -- WHAT: true when every hero in `keys` is owned and wears 2 pieces of Legendary (r 4) or better.
@@ -2193,7 +2194,9 @@ function A.kaitunOnce()
 	-- endgame: all four endgame heroes owned, awakened, Legendary+ crest, and 2 Legendary+ gear pieces each -> that party goes to
 	-- Gun Devil on NIGHTMARE. Latched like the other gates.
 	if not A.kaitunEnd then
-		local ok = A.gearFull(d, A.ENDKEYS, 5) -- 2 Legendary+ pieces each, all +5
+		-- 2 Legendary+ pieces each, all +5, but only for Choe, Rimuru and Unohana: the healer (Aqua) is exempt for now (loosened, add
+		-- "watergod" to A.ENDGEAR to require her gear again)
+		local ok = A.gearFull(d, A.ENDGEAR, 5)
 		for _, k in ipairs(A.ENDKEYS) do
 			local cur = d.crests and d.crests[k] and Crests.Defs[d.crests[k]]
 			if d.owned[k] == nil or not (d.evo and d.evo[k]) or not (cur and cur.r >= legend) then ok = false end
