@@ -2,8 +2,8 @@
   auto retry / next, secret boss accept, claim rewards, redeem codes, webhook. UI comes from GUI_Template.lua. ]]
 
 -- version scheme: 2 digits (1.1) = public release, 3 digits (1.0.7) = private build
-local NAME, TITLE, VERSION = "NCL HUB APL", "NCL HUB", "v1.0.74"
--- (v1.0.74: auto trade on by default)
+local NAME, TITLE, VERSION = "NCL HUB APL", "NCL HUB", "v1.0.75"
+-- (v1.0.75: trade sends all tradeable heroes)
 local DIR = "NCL HUB/APL" -- config folder in the executor workspace
 local SCRIPT_URL = "https://raw.githubusercontent.com/jasson-py/bohahahahasd/main/Bolahsau.lua"
 local DISCORD_INVITE ="https://discord.gg/SuKX7Gc4B4"
@@ -972,7 +972,7 @@ do
 	MakeInput("Receiver name (Send role)", "tradeTo", c)
 	MakeInput("Accept trades from (Receive role, names split by commas)", "tradeFrom", c)
 	MakeToggle("Send gear (tradeable, not worn, not locked)", "tradeGear", c)
-	MakeMultiDropdown("Send these heroes (tradeable, not in the party)", "tradeHeroes", A.opt.heroPick, c)
+	MakeMultiDropdown("Send these heroes (none picked = all tradeable heroes you do not need)", "tradeHeroes", A.opt.heroPick, c)
 end
 do
 	local c = Card(F.teamPage, "Auto Gear", "Keeps the best gear on your party (2 slots each): Yuno gets the best items, then Asta, then the other heroes. Gear worn by someone else gets moved over.")
@@ -2496,9 +2496,17 @@ function A.tradeSendOnce()
 	end
 	local inTeam = {}
 	for _, k in ipairs(d.team or {}) do inTeam[k] = true end
+	-- heroes: the ones picked in the menu, or EVERY tradeable hero when none is picked, except the party and the heroes the endgame still needs
+	local keep = {}
+	for _, k in ipairs(A.EIGHT) do keep[k] = true end
+	local picked = {}
 	for nm in tostring(S.tradeHeroes):gmatch("[^,]+") do
 		local k = A.heroKey[nm]
-		if k and d.owned[k] ~= nil and not inTeam[k] and not inTrade["c:" .. k] and A.Defs.CharTradeable(k) then cand[#cand + 1] = { "char", k } end
+		if k then picked[k] = true end
+	end
+	local anyPicked = next(picked) ~= nil
+	for k in pairs(d.owned) do
+		if (anyPicked and picked[k] or (not anyPicked and not keep[k])) and not inTeam[k] and not inTrade["c:" .. k] and A.Defs.CharTradeable(k) then cand[#cand + 1] = { "char", k } end
 	end
 	-- best egg = Beast Egg (the plain Pet Egg is never sent); the whole stack goes in one add
 	local beast = (tonumber(Pets.Eggs(d, "beast")) or 0) - (inTrade["e:beast"] or 0)
