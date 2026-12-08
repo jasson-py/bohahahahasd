@@ -2,8 +2,8 @@
   auto retry / next, secret boss accept, claim rewards, redeem codes, webhook. UI comes from GUI_Template.lua. ]]
 
 -- version scheme: 2 digits (1.1) = public release, 3 digits (1.0.7) = private build
-local NAME, TITLE, VERSION = "NCL HUB APL", "NCL HUB", "v1.0.65"
--- (v1.0.65: gear ping back to Limited up)
+local NAME, TITLE, VERSION = "NCL HUB APL", "NCL HUB", "v1.0.66"
+-- (v1.0.66: codes 100KCCU, 150KCCU)
 local DIR = "NCL HUB/APL" -- config folder in the executor workspace
 local SCRIPT_URL = "https://raw.githubusercontent.com/jasson-py/bohahahahasd/main/Bolahsau.lua"
 local DISCORD_INVITE ="https://discord.gg/SuKX7Gc4B4"
@@ -1472,7 +1472,7 @@ end
 -- WHAT: redeem every code in the Codes box, one per second.
 -- Built-in codes with the player level the server wants. Rule: a code whose level is not reached yet is tested ONCE; if the server
 -- refuses it, it waits until the level is reached and only then tries again. Any other answer (done / already used / invalid) ends it.
-A.CODES = { { "50KCCU", 30 }, { "60KCCU", 15 }, { "40KCCU", 0 } }
+A.CODES = { { "50KCCU", 30 }, { "60KCCU", 15 }, { "40KCCU", 0 }, { "100KCCU", 40 }, { "150KCCU", 50 } }
 A.codeDone, A.codeTried, A.codeWait = {}, {}, {}
 function A.redeem(force)
 	if A.redeeming then return end
