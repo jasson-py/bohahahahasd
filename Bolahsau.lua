@@ -31,7 +31,7 @@ local S = {
 	autoCook = true, autoEat = true, cookFoods = "", eatFood = "(none)",
 	autoApply = true, autoCrest = false, crestHeroes = "", crestRarity = "Mythic",
 	autoClaim = true, autoIndex = true, autoRedeem = true, codes = "",
-	webhookUrl = "https://discord.com/api/webhooks/1248284574719410200/ULLbGj9g-V6CXgsBFKIax5XJFEr2itCGKzuZOfCY_zPb2HKDLRS0CZ-gd0FV6l2fIXE8", pingId = "", hookMythic = true, hookSecret = true,
+	webhookUrl = "", pingId = "", hookMythic = true, hookSecret = true,
 }
 local SAVE = DIR .. "/config.json"
 local DEFAULT = HttpService:JSONDecode(HttpService:JSONEncode(S))
