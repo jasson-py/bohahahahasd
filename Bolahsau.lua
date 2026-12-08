@@ -2,8 +2,8 @@
   auto retry / next, secret boss accept, claim rewards, redeem codes, webhook. UI comes from GUI_Template.lua. ]]
 
 -- version scheme: 2 digits (1.1) = public release, 3 digits (1.0.7) = private build
-local NAME, TITLE, VERSION = "NCL HUB APL", "NCL HUB", "v1.0.87"
--- (v1.0.87: Kaitun owns the party, latches saved, buyer polls ~10 s)
+local NAME, TITLE, VERSION = "NCL HUB APL", "NCL HUB", "v1.0.89"
+-- (v1.0.89: codes 200KCCU 310KCCU, auction seller names are shortened)
 local DIR = "NCL HUB/APL" -- config folder in the executor workspace
 local SCRIPT_URL = "https://raw.githubusercontent.com/jasson-py/bohahahahasd/main/Bolahsau.lua"
 local DISCORD_INVITE ="https://discord.gg/SuKX7Gc4B4"
@@ -1497,7 +1497,7 @@ end
 -- WHAT: redeem every code in the Codes box, one per second.
 -- Built-in codes with the player level the server wants. Rule: a code whose level is not reached yet is tested ONCE; if the server
 -- refuses it, it waits until the level is reached and only then tries again. Any other answer (done / already used / invalid) ends it.
-A.CODES = { { "50KCCU", 30 }, { "60KCCU", 15 }, { "40KCCU", 0 }, { "100KCCU", 40 }, { "150KCCU", 50 } }
+A.CODES = { { "50KCCU", 30 }, { "60KCCU", 15 }, { "40KCCU", 0 }, { "100KCCU", 40 }, { "150KCCU", 50 }, { "200KCCU", 50 }, { "310KCCU", 55 } }
 A.codeDone, A.codeTried, A.codeWait = {}, {}, {}
 function A.redeem(force)
 	if A.redeeming then return end
@@ -2761,6 +2761,12 @@ function A.ahSellOnce()
 	if r and r.ok then return 900, "auction: listed " .. label .. " from " .. price end
 	return 120, "auction sell: " .. tostring(r and r.msg or "no reply")
 end
+-- the auction list shows a SHORTENED seller name ("Alukaa" for AlukaaREAL), so a typed username matches when either one starts the other
+function A.sellerIs(typed, shown)
+	shown = tostring(shown or ""):lower()
+	if #shown < 3 then return false end
+	return typed == shown or typed:sub(1, #shown) == shown or shown:sub(1, #typed) == typed
+end
 function A.ahBuyOnce()
 	local Auction = A.req(A.Shared, "Auction")
 	local UI = A.req(A.Client, "UI")
@@ -2781,7 +2787,7 @@ function A.ahBuyOnce()
 		for _, row in ipairs(r.list or {}) do
 			local bo = tonumber(row.bo)
 			if not row.mine and Auction.CanBuyNow(row) and bo and bo <= max and (tonumber(d.gems) or 0) >= bo
-				and (seller == "" or tostring(row.n or ""):lower() == seller) and (not best or bo < best.bo) then
+				and A.sellerIs(seller, row.n) and (not best or bo < best.bo) then
 				best = { id = row.id, bo = bo, by = tostring(row.n or "?"), name = type(row.g) == "table" and A.ahName(Auction, row.g) or "?" }
 			end
 		end
