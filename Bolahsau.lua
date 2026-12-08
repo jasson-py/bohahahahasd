@@ -2,8 +2,8 @@
   auto retry / next, secret boss accept, claim rewards, redeem codes, webhook. UI comes from GUI_Template.lua. ]]
 
 -- version scheme: 2 digits (1.1) = public release, 3 digits (1.0.7) = private build
-local NAME, TITLE, VERSION = "NCL HUB APL", "NCL HUB", "v1.0.81"
--- (v1.0.81: auto auction sell/buy)
+local NAME, TITLE, VERSION = "NCL HUB APL", "NCL HUB", "v1.0.82"
+-- (v1.0.82: beast egg hatch first)
 local DIR = "NCL HUB/APL" -- config folder in the executor workspace
 local SCRIPT_URL = "https://raw.githubusercontent.com/jasson-py/bohahahahasd/main/Bolahsau.lua"
 local DISCORD_INVITE ="https://discord.gg/SuKX7Gc4B4"
@@ -1610,11 +1610,19 @@ function A.hatchOnce()
 	if not (Pets and d) then return 5, "hatch: game data missing" end
 	local eggs = Pets.Eggs(d, "egg")
 	if A.hasMythicPet(d, Pets) then S.autoHatch = false; return 10, "hatch: already have a mythic pet, Auto Hatch off" end
-	if eggs <= 0 then A.alert("noeggs", "Out of pet eggs"); return 10, "hatch: no eggs" end
-	local n = math.min(tonumber(S.hatchCount) or 10, eggs, tonumber(Pets.HatchMany) or 10)
-	local r = A.invoke("Pet", "hatch", n)
+	-- a Beast Egg always hatches a mythic pet, so while one is in the bag it goes first, one egg at a time (Pet "beast"); the plain Pet Egg
+	-- ("hatch", up to Pets.HatchMany at once) is only used when there is no Beast Egg
+	local beast = math.floor(tonumber(Pets.Eggs(d, "beast")) or 0)
+	if eggs <= 0 and beast <= 0 then A.alert("noeggs", "Out of pet eggs"); return 10, "hatch: no eggs" end
+	local useBeast = beast > 0
+	local n = useBeast and 1 or math.min(tonumber(S.hatchCount) or 10, eggs, tonumber(Pets.HatchMany) or 10)
+	local r = A.invoke("Pet", useBeast and "beast" or "hatch", n)
 	if not (r and r.ok and r.results) then return 10, "hatch: " .. tostring(r and r.msg or "no reply") end
-	Pets.AddEggs(d, "egg", (tonumber(r.eggs) or (eggs - n)) - eggs) -- keep the local egg count equal to the server's
+	if useBeast then
+		Pets.AddEggs(d, "beast", -n)
+	else
+		Pets.AddEggs(d, "egg", (tonumber(r.eggs) or (eggs - n)) - eggs) -- keep the local egg count equal to the server's
+	end
 	local ids = {}
 	for _, p in ipairs(r.results) do -- a mythic (or better) pet: tell Discord and stop hatching
 		local def = Pets.Def(p.key)
