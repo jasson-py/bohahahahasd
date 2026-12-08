@@ -2,8 +2,8 @@
   auto retry / next, secret boss accept, claim rewards, redeem codes, webhook. UI comes from GUI_Template.lua. ]]
 
 -- version scheme: 2 digits (1.1) = public release, 3 digits (1.0.7) = private build
-local NAME, TITLE, VERSION = "NCL HUB APL", "NCL HUB", "v1.0.90"
--- (v1.0.90: stronger anti-AFK + kick reason, auction on for all: Spinystt sells)
+local NAME, TITLE, VERSION = "NCL HUB APL", "NCL HUB", "v1.0.91"
+-- (v1.0.91: seller spams when the auction house is full)
 local DIR = "NCL HUB/APL" -- config folder in the executor workspace
 local SCRIPT_URL = "https://raw.githubusercontent.com/jasson-py/bohahahahasd/main/Bolahsau.lua"
 local DISCORD_INVITE ="https://discord.gg/SuKX7Gc4B4"
@@ -2776,7 +2776,10 @@ function A.ahSellOnce()
 	local buyout = math.floor(tonumber(S.ahSellBuyout) or 0)
 	local r = A.invoke("Auction", "list", ref, { p = price, h = tonumber(S.ahSellHours) or 2, b = buyout > price and buyout or nil })
 	if r and r.ok then return 900, "auction: listed " .. label .. " from " .. price end
-	return 120, "auction sell: " .. tostring(r and r.msg or "no reply")
+	local why = tostring(r and r.msg or "no reply")
+	-- house full (2000 listings): a slot frees up any moment, so keep trying every few seconds
+	if why:lower():find("full", 1, true) then return 3, "auction sell: house full, retrying" end
+	return 120, "auction sell: " .. why
 end
 -- the auction list shows a SHORTENED seller name ("Alukaa" for AlukaaREAL), so a typed username matches when either one starts the other
 function A.sellerIs(typed, shown)
