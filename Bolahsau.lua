@@ -2,8 +2,8 @@
   auto retry / next, secret boss accept, claim rewards, redeem codes, webhook. UI comes from GUI_Template.lua. ]]
 
 -- version scheme: 2 digits (1.1) = public release, 3 digits (1.0.7) = private build
-local NAME, TITLE, VERSION = "NCL HUB APL", "NCL HUB", "v1.0.80"
--- (v1.0.80: gear focus Choe, lock, reforge)
+local NAME, TITLE, VERSION = "NCL HUB APL", "NCL HUB", "v1.0.81"
+-- (v1.0.81: auto auction sell/buy)
 local DIR = "NCL HUB/APL" -- config folder in the executor workspace
 local SCRIPT_URL = "https://raw.githubusercontent.com/jasson-py/bohahahahasd/main/Bolahsau.lua"
 local DISCORD_INVITE ="https://discord.gg/SuKX7Gc4B4"
@@ -26,7 +26,7 @@ local S = {
 	autoSummon = false, banner = "Standard", tier = "Normal", summonCount = "50", stopMythic = true, banHeroes = "", skipAnim = true, hideSummon = true,
 	autoSpeed = true, speed = "2x", autoBattle = true, secretBoss = true, resultAction = "Auto Next",
 	autoplay = false, mode = "Infinite", storyStage = "1", storyDiff = "NORMAL", raidBoss = "", rushId = "", elemKey = "",
-	cfgVer = 1, autoTrade = false, tradeRole = "Send", tradeTo = "", tradeFrom = "", tradeGear = true, tradeHeroes = "", kaitun = false, raidFast = true, autoUpgradeGear = true, autoLockMythic = true, autoReforge = true, autoSellGear = true, autoGear = true, autoTeam = true, slot1 ="(keep)", slot2 = "(keep)", slot3 = "(keep)", slot4 = "(keep)", autoTutorial = true, autoStarter = true, autoLevel = true, autoAwaken = true, awakenHeroes = "", cfgPaste = "", autoFuse = false, antiAfk = true, autoRejoin = true, hookAlerts = true, hookDrops = true, dropMin = "Mythic",
+	cfgVer = 1, autoTrade = false, tradeRole = "Send", tradeTo = "", tradeFrom = "", tradeGear = true, tradeHeroes = "", kaitun = false, raidFast = true, autoUpgradeGear = true, autoLockMythic = true, autoReforge = true, autoAhSell = false, ahSellItem = "", ahSellPrice = "", ahSellBuyout = "", ahSellQty = "", autoAhBuy = false, ahBuyName = "", ahBuySeller = "", ahBuyMax = "", autoSellGear = true, autoGear = true, autoTeam = true, slot1 ="(keep)", slot2 = "(keep)", slot3 = "(keep)", slot4 = "(keep)", autoTutorial = true, autoStarter = true, autoLevel = true, autoAwaken = true, awakenHeroes = "", cfgPaste = "", autoFuse = false, antiAfk = true, autoRejoin = true, hookAlerts = true, hookDrops = true, dropMin = "Mythic",
 	autoHatch = true, hatchCount = "10", autoSell = true, sellRarity = "Rare,Epic", autoPet = true,
 	autoCook = true, autoEat = true, cookFoods = "", eatFood = "(none)",
 	autoApply = true, autoCrest = false, crestHeroes = "", crestRarity = "Mythic",
@@ -974,6 +974,18 @@ do
 	MakeInput("Accept trades from (Receive role, names split by commas; blank = accept everyone)", "tradeFrom", c)
 	MakeToggle("Send gear (tradeable, not worn, not locked)", "tradeGear", c)
 	MakeMultiDropdown("Send these hero copies (none picked = every unused TRADEABLE copy)", "tradeHeroes", A.opt.heroPick, c)
+end
+do
+	local c = Card(F.tradePage, "Auction", "Needs level 50. SELL puts one auction up (1 h) for the first thing in your bag whose name contains the text, at your start price. BUY buys the cheapest BUY NOW auction that matches the name, is by the seller you type (blank = anyone) and costs at most your max price. Mail (items you won, gems you earned) is claimed every 2 minutes.")
+	MakeToggle("Auto Sell (auction)", "autoAhSell", c)
+	MakeInput("Item to sell (name, e.g. BEAST EGG, MYTHIC TOKEN)", "ahSellItem", c)
+	MakeInput("Start price (gems)", "ahSellPrice", c)
+	MakeInput("BUY NOW price (gems, blank = none)", "ahSellBuyout", c)
+	MakeInput("Amount (blank = all of the stack)", "ahSellQty", c)
+	MakeToggle("Auto Buy (auction)", "autoAhBuy", c)
+	MakeInput("Item to buy (name)", "ahBuyName", c)
+	MakeInput("Seller username (blank = anyone)", "ahBuySeller", c)
+	MakeInput("Max BUY NOW price (gems)", "ahBuyMax", c)
 end
 do
 	local c = Card(F.teamPage, "Auto Gear", "Keeps the best gear on your party (2 slots each): Yuno gets the best items, then Asta, then the other heroes. Gear worn by someone else gets moved over.")
@@ -2623,6 +2635,108 @@ task.spawn(function()
 			if msg then status = msg end
 		end
 		task.wait(wait)
+	end
+end)
+-- ===== AUCTION (needs level 50, one listing at a time) =====
+-- SELL: puts ONE auction up for the first thing whose name contains "Item name" (gear that is not worn, or a stack such as BEAST EGG / MYTHIC
+-- TOKEN / a Secret hero copy) at the start price you type, for 1 h, with an optional BUY NOW price. The game allows one listing at a time
+-- and a cooldown after it, so a refusal is just retried later.
+-- BUY: browses the buyable auctions that match "Item to buy", keeps only the ones by "Seller" (blank = anyone) with a BUY NOW price at or
+-- under "Max price", and buys the cheapest. What you win and what you earn arrives in the auction mail, which is claimed every 2 minutes.
+function A.ahName(Auction, g)
+	local ok, n = pcall(Auction.Name, g)
+	return ok and tostring(n):upper() or ""
+end
+function A.ahClaim()
+	local r = A.invoke("Auction", "claim", "all")
+	if r and r.ok and (tonumber(r.n) or 0) > 0 then return "auction mail: claimed " .. r.n .. ((tonumber(r.gems) or 0) > 0 and (" (+" .. r.gems .. " gems)") or "") end
+end
+function A.ahSellOnce()
+	local Auction, Pets = A.req(A.Shared, "Auction"), A.req(A.Shared, "Pets")
+	local UI = A.req(A.Client, "UI")
+	local d = UI and UI.Data and UI.Data()
+	if not (Auction and Pets and d) then return 20 end
+	if (tonumber(d.level) or 1) < (tonumber(Auction.MinLevel) or 50) then return 300, "auction: needs level 50" end
+	local want = tostring(S.ahSellItem):upper():gsub("^%s+", ""):gsub("%s+$", "")
+	local price = math.floor(tonumber(S.ahSellPrice) or 0)
+	if want == "" or price <= 0 then return 120, "auction sell: type the item name and a start price" end
+	local ref, label
+	for id in pairs(type(d.gear) == "table" and d.gear or {}) do
+		local g = Auction.Pick(d, { k = "gear", id = id })
+		if g and A.ahName(Auction, g):find(want, 1, true) then ref, label = { k = "gear", id = id }, A.ahName(Auction, g); break end
+	end
+	if not ref then
+		for _, st in ipairs(Pets.Stacks) do
+			local have = math.floor(tonumber(Pets.Eggs(d, st.key)) or 0)
+			if have >= 1 and tostring(st.name):upper():find(want, 1, true) and Auction.Pick(d, { k = "stack", n = 1, id = st.key }) then
+				local qty = math.max(1, math.min(have, math.floor(tonumber(S.ahSellQty) or have), tonumber(Auction.MaxQty) or 100))
+				ref, label = { k = "stack", id = st.key, n = qty }, qty .. " " .. tostring(st.name)
+				break
+			end
+		end
+	end
+	if not ref then return 120, "auction sell: nothing in the bag matches " .. want end
+	local buyout = math.floor(tonumber(S.ahSellBuyout) or 0)
+	local r = A.invoke("Auction", "list", ref, { p = price, h = 1, b = buyout > price and buyout or nil })
+	if r and r.ok then return 900, "auction: listed " .. label .. " from " .. price end
+	return 120, "auction sell: " .. tostring(r and r.msg or "no reply")
+end
+function A.ahBuyOnce()
+	local Auction = A.req(A.Shared, "Auction")
+	local UI = A.req(A.Client, "UI")
+	local d = UI and UI.Data and UI.Data()
+	if not (Auction and d) then return 20 end
+	if (tonumber(d.level) or 1) < (tonumber(Auction.MinLevel) or 50) then return 300, "auction: needs level 50" end
+	local q, seller, max = tostring(S.ahBuyName), tostring(S.ahBuySeller):lower():gsub("^%s+", ""):gsub("%s+$", ""), math.floor(tonumber(S.ahBuyMax) or 0)
+	if q:match("%S") == nil or max <= 0 then return 120, "auction buy: type the item name and a max price" end
+	local best
+	for page = 1, 3 do
+		local r = A.invoke("Auction", "browse", { cat = "all", sort = "low", page = page, q = q, buy = true }, nil)
+		if not (r and r.ok) then
+			if r and r.wait then task.wait(0.6) end
+			break
+		end
+		for _, row in ipairs(r.list or {}) do
+			local bo = tonumber(row.bo)
+			if not row.mine and Auction.CanBuyNow(row) and bo and bo <= max and (tonumber(d.gems) or 0) >= bo
+				and (seller == "" or tostring(row.n or ""):lower() == seller) and (not best or bo < best.bo) then
+				best = { id = row.id, bo = bo, by = tostring(row.n or "?"), name = type(row.g) == "table" and A.ahName(Auction, row.g) or "?" }
+			end
+		end
+		if best or page >= (tonumber(r.pages) or 1) then break end
+		task.wait(0.5)
+	end
+	if not best then return 20 end
+	local r = A.invoke("Auction", "buynow", best.id, best.bo)
+	if r and r.ok and r.won then
+		pcall(A.ahClaim)
+		return 10, "auction: bought " .. best.name .. " from " .. best.by .. " for " .. best.bo
+	end
+	return 20, "auction buy: " .. tostring(r and r.msg or "no reply")
+end
+task.spawn(function()
+	task.wait(40)
+	local sellAt, buyAt, claimAt = 0, 0, 0
+	while alive do
+		local now = os.clock()
+		if S.autoAhSell and now >= sellAt then
+			local ok, w, msg = pcall(A.ahSellOnce)
+			if not ok then msg, w = "auction error: " .. tostring(w), 60 end
+			sellAt = os.clock() + (w or 60)
+			if msg then status = msg end
+		end
+		if S.autoAhBuy and now >= buyAt then
+			local ok, w, msg = pcall(A.ahBuyOnce)
+			if not ok then msg, w = "auction error: " .. tostring(w), 60 end
+			buyAt = os.clock() + (w or 20)
+			if msg then status = msg end
+		end
+		if (S.autoAhSell or S.autoAhBuy) and now >= claimAt then
+			claimAt = os.clock() + 120
+			local ok, msg = pcall(A.ahClaim)
+			if ok and msg then status = msg end
+		end
+		task.wait(2)
 	end
 end)
 A.lvBlocked = {}
