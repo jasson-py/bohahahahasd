@@ -2,8 +2,8 @@
   auto retry / next, secret boss accept, claim rewards, redeem codes, webhook. UI comes from GUI_Template.lua. ]]
 
 -- version scheme: 2 digits (1.1) = public release, 3 digits (1.0.7) = private build
-local NAME, TITLE, VERSION = "NCL HUB APL", "NCL HUB", "v1.0.68"
--- (v1.0.68: endgame gate needs +5 gear)
+local NAME, TITLE, VERSION = "NCL HUB APL", "NCL HUB", "v1.0.69"
+-- (v1.0.69: team set before raid create)
 local DIR = "NCL HUB/APL" -- config folder in the executor workspace
 local SCRIPT_URL = "https://raw.githubusercontent.com/jasson-py/bohahahahasd/main/Bolahsau.lua"
 local DISCORD_INVITE ="https://discord.gg/SuKX7Gc4B4"
@@ -2096,6 +2096,11 @@ function A.gearFull(d, keys, minLv)
 end
 -- WHAT: one raid create call, difficulty A.raidDiff (1 Normal, 2 Nightmare).
 function A.raidCreate()
+	-- the party can only be changed outside a raid, and the instant replay starts the next raid within 0.2 s: put the wanted team in first
+	if S.autoTeam then
+		local ok, changed = pcall(A.slotsOnce)
+		if ok and changed then task.wait(0.5) end
+	end
 	return A.invoke("Raid", "create", tonumber(A.raidDiff) or 1, S.raidBoss)
 end
 function A.kaitunOnce()
