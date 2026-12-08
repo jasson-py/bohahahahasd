@@ -2,8 +2,8 @@
   auto retry / next, secret boss accept, claim rewards, redeem codes, webhook. UI comes from GUI_Template.lua. ]]
 
 -- version scheme: 2 digits (1.1) = public release, 3 digits (1.0.7) = private build
-local NAME, TITLE, VERSION = "NCL HUB APL", "NCL HUB", "v1.0.82"
--- (v1.0.82: beast egg hatch first)
+local NAME, TITLE, VERSION = "NCL HUB APL", "NCL HUB", "v1.0.83"
+-- (v1.0.83: summon stops once all 4 owned)
 local DIR = "NCL HUB/APL" -- config folder in the executor workspace
 local SCRIPT_URL = "https://raw.githubusercontent.com/jasson-py/bohahahahasd/main/Bolahsau.lua"
 local DISCORD_INVITE ="https://discord.gg/SuKX7Gc4B4"
@@ -2197,12 +2197,9 @@ function A.kaitunOnce()
 			S.banner, S.stopMythic, S.banHeroes, S.summonCount = "Standard", false, "", "50"
 			A.bonusOn = true
 			if not S.autoSummon and (tonumber(d.gems) or 0) >= 5000 then S.autoSummon = true end
-		else
-			-- all four owned: keep pulling Standard x50 (any featured hero, no ban, no stop on mythic) until the gems run out - the goal is now only
-			-- Secret units. Out of gems stops the summon; it starts again by itself as soon as 5000 gems are back.
-			S.banner, S.stopMythic, S.banHeroes, S.summonCount = "Standard", false, "", "50"
-			A.bonusOn = true
-			if not S.autoSummon and (tonumber(d.gems) or 0) >= 5000 then S.autoSummon = true end
+		elseif A.bonusOn or S.banHeroes ~= "" then
+			-- all four owned: summoning stops for good (the gems are kept, e.g. to move through the auction)
+			A.bonusOn, S.autoSummon, S.banHeroes = false, false, ""
 		end
 	end
 	if not ready then
