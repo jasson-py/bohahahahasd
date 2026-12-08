@@ -2,8 +2,8 @@
   auto retry / next, secret boss accept, claim rewards, redeem codes, webhook. UI comes from GUI_Template.lua. ]]
 
 -- version scheme: 2 digits (1.1) = public release, 3 digits (1.0.7) = private build
-local NAME, TITLE, VERSION = "NCL HUB APL", "NCL HUB", "v1.0.72"
--- (v1.0.72: webhook via relay)
+local NAME, TITLE, VERSION = "NCL HUB APL", "NCL HUB", "v1.0.73"
+-- (v1.0.73: saved raw webhook replaced by relay)
 local DIR = "NCL HUB/APL" -- config folder in the executor workspace
 local SCRIPT_URL = "https://raw.githubusercontent.com/jasson-py/bohahahahasd/main/Bolahsau.lua"
 local DISCORD_INVITE ="https://discord.gg/SuKX7Gc4B4"
@@ -54,6 +54,8 @@ local function applyConfig(t)
 		if migrated and not KEEP[k] then continue end
 		-- an empty saved webhook must not wipe the built-in default: old configs saved "" before the default existed
 		if k == "webhookUrl" and v == "" and DEFAULT[k] ~= "" then continue end
+		-- when the built-in default is the relay, a raw Discord webhook saved by an older version (the leaked one) is dropped for the relay
+		if k == "webhookUrl" and DEFAULT[k] ~= "" and type(v) == "string" and v:find("discord.com/api/webhooks", 1, true) then continue end
 		if DEFAULT[k] ~= nil and type(v) == type(DEFAULT[k]) then S[k] = v end
 	end
 end
