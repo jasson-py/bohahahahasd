@@ -2,8 +2,8 @@
   auto retry / next, secret boss accept, claim rewards, redeem codes, webhook. UI comes from GUI_Template.lua. ]]
 
 -- version scheme: 2 digits (1.1) = public release, 3 digits (1.0.7) = private build
-local NAME, TITLE, VERSION = "NCL HUB APL", "NCL HUB", "v1.0.86"
--- (v1.0.86: auction buyer scans all pages for the seller, default 15m)
+local NAME, TITLE, VERSION = "NCL HUB APL", "NCL HUB", "v1.0.87"
+-- (v1.0.87: Kaitun owns the party, latches saved, buyer polls ~10 s)
 local DIR = "NCL HUB/APL" -- config folder in the executor workspace
 local SCRIPT_URL = "https://raw.githubusercontent.com/jasson-py/bohahahahasd/main/Bolahsau.lua"
 local DISCORD_INVITE ="https://discord.gg/SuKX7Gc4B4"
@@ -26,7 +26,7 @@ local S = {
 	autoSummon = false, banner = "Standard", tier = "Normal", summonCount = "50", stopMythic = true, banHeroes = "", skipAnim = true, hideSummon = true,
 	autoSpeed = true, speed = "2x", autoBattle = true, secretBoss = true, resultAction = "Auto Next",
 	autoplay = false, mode = "Infinite", storyStage = "1", storyDiff = "NORMAL", raidBoss = "", rushId = "", elemKey = "",
-	cfgVer = 1, autoTrade = false, tradeRole = "Send", tradeTo = "", tradeFrom = "", tradeGear = true, tradeHeroes = "", kaitun = false, raidFast = true, autoUpgradeGear = true, autoLockMythic = true, autoReforge = true, autoAuction = false, ahRole = "Seller", ahSellItem = "PET EGG", ahSellPrice = "1", ahSellBuyout = "1000000", ahSellQty = "1", ahSellHours = "0.25", ahBuyName = "PET EGG", ahBuySeller = "", ahBuyMax = "1000000", autoSellGear = true, autoGear = true, autoTeam = true, slot1 ="(keep)", slot2 = "(keep)", slot3 = "(keep)", slot4 = "(keep)", autoTutorial = true, autoStarter = true, autoLevel = true, autoAwaken = true, awakenHeroes = "", cfgPaste = "", autoFuse = false, antiAfk = true, autoRejoin = true, hookAlerts = true, hookDrops = true, dropMin = "Mythic",
+	cfgVer = 1, autoTrade = false, tradeRole = "Send", tradeTo = "", tradeFrom = "", tradeGear = true, tradeHeroes = "", kaitun = false, kLatch = false, kEnd = false, kAbyss = false, kMedals = false, raidFast = true, autoUpgradeGear = true, autoLockMythic = true, autoReforge = true, autoAuction = false, ahRole = "Seller", ahSellItem = "PET EGG", ahSellPrice = "1", ahSellBuyout = "1000000", ahSellQty = "1", ahSellHours = "0.25", ahBuyName = "PET EGG", ahBuySeller = "", ahBuyMax = "1000000", autoSellGear = true, autoGear = true, autoTeam = true, slot1 ="(keep)", slot2 = "(keep)", slot3 = "(keep)", slot4 = "(keep)", autoTutorial = true, autoStarter = true, autoLevel = true, autoAwaken = true, awakenHeroes = "", cfgPaste = "", autoFuse = false, antiAfk = true, autoRejoin = true, hookAlerts = true, hookDrops = true, dropMin = "Mythic",
 	autoHatch = true, hatchCount = "10", autoSell = true, sellRarity = "Rare,Epic", autoPet = true,
 	autoCook = true, autoEat = true, cookFoods = "", eatFood = "(none)",
 	autoApply = true, autoCrest = false, crestHeroes = "", crestRarity = "Mythic",
@@ -1882,7 +1882,7 @@ end
 task.spawn(function()
 	task.wait(8) -- after the tutorial (which sets a first team) and the account data
 	while alive do
-		if S.autoTeam then
+		if S.autoTeam and not S.kaitun then
 			local ok, msg = pcall(A.slotsOnce)
 			if not ok then status = "team error: " .. tostring(msg) elseif msg then status = msg end
 		end
@@ -2132,18 +2132,20 @@ end
 -- WHAT: one raid create call, difficulty A.raidDiff (1 Normal, 2 Nightmare).
 function A.raidCreate()
 	-- the party can only be changed outside a raid, and the instant replay starts the next raid within 0.2 s: put the wanted team in first
-	if S.autoTeam then
+	if S.autoTeam or S.kaitun then
 		local ok, changed = pcall(A.slotsOnce)
 		if ok and changed then task.wait(0.5) end
 	end
 	return A.invoke("Raid", "create", tonumber(A.raidDiff) or 1, S.raidBoss)
 end
-function A.kaitunOnce()
+function A.kaitunCore()
 	local UI = A.req(A.Client, "UI")
 	local d = UI and UI.Data and UI.Data()
 	local Crests = A.req(A.Shared, "Crests")
 	if not (d and Crests and type(d.owned) == "table") then return "kaitun: waiting for data" end
-	S.autoStarter, S.autoTeam, S.autoLevel, S.autoAwaken, S.autoGear = true, true, true, true, true
+	-- Auto Equip Team Slots stays OFF under Kaitun: Kaitun sets the party itself (below). A stale saved slot list used to flip the party
+	-- back right after a reload.
+	S.autoStarter, S.autoTeam, S.autoLevel, S.autoAwaken, S.autoGear = true, false, true, true, true
 	local team = A.kaitunEnd and A.END or A.KAITUN -- the endgame party takes over once it is ready
 	S.slot1, S.slot2, S.slot3, S.slot4 = team[1], team[2], team[3], team[4]
 	S.awakenHeroes = table.concat(A.KAITUN, ",")
@@ -2218,7 +2220,12 @@ function A.kaitunOnce()
 			A.bonusOn, S.autoSummon, S.banHeroes = false, false, ""
 		end
 	end
+	local function setParty()
+		local okT, msgT = pcall(A.slotsOnce)
+		if okT and msgT then status = msgT end
+	end
 	if not ready then
+		setParty()
 		-- not ready yet: farm Infinite for gems / scrolls / ore (a saved Raid mode from an old config must not run yet)
 		S.autoplay, S.mode = true, "Infinite"
 		-- a raid started before (old version, old config, auto raid) keeps running and the server refuses Infinite while in its party:
@@ -2254,6 +2261,10 @@ function A.kaitunOnce()
 			A.invoke("Raid", "leave") -- the running Normal raid ends; the replay loop starts the next one on Nightmare
 		end
 	end
+	if A.kaitunEnd then -- decided just now (or after a reload): the endgame party must be in before the raid starts
+		S.slot1, S.slot2, S.slot3, S.slot4 = A.END[1], A.END[2], A.END[3], A.END[4]
+	end
+	setParty()
 	-- Abyss (difficulty 3): Choe + Rimuru both wear a Mythic crest and 2 Mythic +5 gear pieces (latched)
 	if A.kaitunEnd and not A.kaitunAbyss and A.gearFull(d, { "flamemask", "tempest" }, 5, 5) then
 		local ok = true
@@ -2280,8 +2291,19 @@ function A.kaitunOnce()
 	end
 	return "kaitun: raiding " .. label
 end
+-- the latches (ready / endgame party / Abyss / medals) are saved in the config: after a reload they used to start empty, so Kaitun
+-- briefly picked the FIRST party and Infinite again before it re-reached the endgame
+function A.kaitunOnce()
+	if not A.kLoaded then
+		A.kLoaded = true
+		A.kaitunLatch, A.kaitunEnd, A.kaitunAbyss, A.kaitunMedals = S.kLatch or nil, S.kEnd or nil, S.kAbyss or nil, S.kMedals or nil
+	end
+	local msg = A.kaitunCore()
+	S.kLatch, S.kEnd, S.kAbyss, S.kMedals = A.kaitunLatch == true, A.kaitunEnd == true, A.kaitunAbyss == true, A.kaitunMedals == true
+	return msg
+end
 task.spawn(function()
-	task.wait(18)
+	task.wait(10)
 	while alive do
 		if S.kaitun then
 			local ok, msg = pcall(A.kaitunOnce)
@@ -2766,13 +2788,13 @@ function A.ahBuyOnce()
 		if best or page >= (tonumber(r.pages) or 1) then break end
 		task.wait(0.5)
 	end
-	if not best then return 20 end
+	if not best then return 6 end -- nothing listed yet: look again soon (the scan itself takes a few seconds)
 	local r = A.invoke("Auction", "buynow", best.id, best.bo)
 	if r and r.ok and r.won then
 		pcall(A.ahClaim)
 		return 10, "auction: bought " .. best.name .. " from " .. best.by .. " for " .. best.bo
 	end
-	return 20, "auction buy: " .. tostring(r and r.msg or "no reply")
+	return 3, "auction buy: " .. tostring(r and r.msg or "no reply") -- lost the race / refused: try the next listing at once
 end
 task.spawn(function()
 	task.wait(40)
@@ -2788,7 +2810,7 @@ task.spawn(function()
 		if S.autoAuction and S.ahRole == "Buyer" and now >= buyAt then
 			local ok, w, msg = pcall(A.ahBuyOnce)
 			if not ok then msg, w = "auction error: " .. tostring(w), 60 end
-			buyAt = os.clock() + (w or 20)
+			buyAt = os.clock() + (w or 8)
 			if msg then status = msg end
 		end
 		if S.autoAuction and now >= claimAt then
