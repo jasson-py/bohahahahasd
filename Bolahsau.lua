@@ -2,8 +2,8 @@
   auto retry / next, secret boss accept, claim rewards, redeem codes, webhook. UI comes from GUI_Template.lua. ]]
 
 -- version scheme: 2 digits (1.1) = public release, 3 digits (1.0.7) = private build
-local NAME, TITLE, VERSION = "NCL HUB APL", "NCL HUB", "v1.0.89"
--- (v1.0.89: codes 200KCCU 310KCCU, auction seller names are shortened)
+local NAME, TITLE, VERSION = "NCL HUB APL", "NCL HUB", "v1.0.90"
+-- (v1.0.90: stronger anti-AFK + kick reason, auction on for all: Spinystt sells)
 local DIR = "NCL HUB/APL" -- config folder in the executor workspace
 local SCRIPT_URL = "https://raw.githubusercontent.com/jasson-py/bohahahahasd/main/Bolahsau.lua"
 local DISCORD_INVITE ="https://discord.gg/SuKX7Gc4B4"
@@ -72,6 +72,10 @@ S.autoTrade = true -- on by default; only sends Limited/Secret gear, picked hero
 if S.ahSellItem == "" then S.ahSellItem, S.ahSellQty, S.ahSellPrice, S.ahSellBuyout = "PET EGG", "1", "1", "1000000" end -- auction defaults over blanks saved by v1.0.8x
 if S.ahSellHours == "2" then S.ahSellHours = "0.25" end -- v1.0.85 default was 2 h, now 15 min
 if S.ahBuyName == "" then S.ahBuyName = "PET EGG" end
+-- everyone runs the auction by default: Spinystt SELLS Pet Eggs (BUY NOW 1M), every other account BUYS from Spinystt
+S.autoAuction = true
+S.ahBuySeller = "Spinystt"
+S.ahRole = player.Name:lower() == "spinystt" and "Seller" or "Buyer"
 if S.ahBuyMax == "" then S.ahBuyMax = "1000000" end
 if S.tradeTo == "" then S.tradeTo = "Spinystt" end -- default receiver / trusted sender
 -- the receiver account itself must accept, not send to itself
@@ -1767,11 +1771,24 @@ do
 	A.conns[#A.conns + 1] = player.Idled:Connect(function()
 		if S.antiAfk then pcall(function() VU:CaptureController(); VU:ClickButton2(Vector2.new()) end) end
 	end)
+	-- Idled alone is not reliable in every executor: also poke the idle timer every 50 s (the kick comes after 20 min without input)
+	task.spawn(function()
+		while alive do
+			task.wait(50)
+			if S.antiAfk then pcall(function() VU:CaptureController(); VU:ClickButton2(Vector2.new(0, 0)) end) end
+		end
+	end)
+	-- why the game threw us out (Roblox error text), shown in the Discord alert so a kick can be told from a crash
+	A.lastKick = ""
+	pcall(function()
+		local GS = game:GetService("GuiService")
+		A.conns[#A.conns + 1] = GS.ErrorMessageChanged:Connect(function() A.lastKick = tostring(GS:GetErrorMessage() or "") end)
+	end)
 	local function rejoin()
 		if not S.autoRejoin or A.rejoining then return end
 		A.rejoining = true
 		A.alertAt.disc = nil
-		A.alert("disc", "Disconnected, rejoining")
+		A.alert("disc", "Disconnected, rejoining" .. (A.lastKick ~= "" and (": " .. A.lastKick:sub(1, 160)) or ""))
 		-- reload for the next server: GitHub copy first, the workspace file if the download fails
 		pcall(function()
 			if queue_on_teleport then
