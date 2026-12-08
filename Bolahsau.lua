@@ -2,8 +2,8 @@
   auto retry / next, secret boss accept, claim rewards, redeem codes, webhook. UI comes from GUI_Template.lua. ]]
 
 -- version scheme: 2 digits (1.1) = public release, 3 digits (1.0.7) = private build
-local NAME, TITLE, VERSION = "NCL HUB APL", "NCL HUB", "v1.0.79"
--- (v1.0.79: keep summoning until gems out)
+local NAME, TITLE, VERSION = "NCL HUB APL", "NCL HUB", "v1.0.80"
+-- (v1.0.80: gear focus Choe, lock, reforge)
 local DIR = "NCL HUB/APL" -- config folder in the executor workspace
 local SCRIPT_URL = "https://raw.githubusercontent.com/jasson-py/bohahahahasd/main/Bolahsau.lua"
 local DISCORD_INVITE ="https://discord.gg/SuKX7Gc4B4"
@@ -26,7 +26,7 @@ local S = {
 	autoSummon = false, banner = "Standard", tier = "Normal", summonCount = "50", stopMythic = true, banHeroes = "", skipAnim = true, hideSummon = true,
 	autoSpeed = true, speed = "2x", autoBattle = true, secretBoss = true, resultAction = "Auto Next",
 	autoplay = false, mode = "Infinite", storyStage = "1", storyDiff = "NORMAL", raidBoss = "", rushId = "", elemKey = "",
-	cfgVer = 1, autoTrade = false, tradeRole = "Send", tradeTo = "", tradeFrom = "", tradeGear = true, tradeHeroes = "", kaitun = false, raidFast = true, autoUpgradeGear = true, autoSellGear = true, autoGear = true, autoTeam = true, slot1 ="(keep)", slot2 = "(keep)", slot3 = "(keep)", slot4 = "(keep)", autoTutorial = true, autoStarter = true, autoLevel = true, autoAwaken = true, awakenHeroes = "", cfgPaste = "", autoFuse = false, antiAfk = true, autoRejoin = true, hookAlerts = true, hookDrops = true, dropMin = "Mythic",
+	cfgVer = 1, autoTrade = false, tradeRole = "Send", tradeTo = "", tradeFrom = "", tradeGear = true, tradeHeroes = "", kaitun = false, raidFast = true, autoUpgradeGear = true, autoLockMythic = true, autoReforge = true, autoSellGear = true, autoGear = true, autoTeam = true, slot1 ="(keep)", slot2 = "(keep)", slot3 = "(keep)", slot4 = "(keep)", autoTutorial = true, autoStarter = true, autoLevel = true, autoAwaken = true, awakenHeroes = "", cfgPaste = "", autoFuse = false, antiAfk = true, autoRejoin = true, hookAlerts = true, hookDrops = true, dropMin = "Mythic",
 	autoHatch = true, hatchCount = "10", autoSell = true, sellRarity = "Rare,Epic", autoPet = true,
 	autoCook = true, autoEat = true, cookFoods = "", eatFood = "(none)",
 	autoApply = true, autoCrest = false, crestHeroes = "", crestRarity = "Mythic",
@@ -979,6 +979,8 @@ do
 	local c = Card(F.teamPage, "Auto Gear", "Keeps the best gear on your party (2 slots each): Yuno gets the best items, then Asta, then the other heroes. Gear worn by someone else gets moved over.")
 	MakeToggle("Auto Equip Gear", "autoGear", c)
 	MakeToggle("Auto Upgrade worn gear to +5", "autoUpgradeGear", c)
+	MakeToggle("Auto Lock Mythic gear", "autoLockMythic", c)
+	MakeToggle("Auto Reforge worn Mythic/Limited/Secret to tier S", "autoReforge", c)
 end
 do
 	local c = Card(F.teamPage, "Auto Sell Gear", "Sells Common and Epic gear. Legendary is kept until all 8 heroes (both parties) wear 2 Legendary+ pieces each; after that Legendary rolled A / B / C / D is sold too (keeps only S). All Mythic is kept. It uses the game's own auto sell as it drops and clears what is already in the bag. Worn and locked pieces stay. Limited / Secret gear is never sold.")
@@ -2087,6 +2089,8 @@ A.ENDKEYS = { "flamemask", "tempest", "braid", "watergod" }
 A.ENDGEAR = { "flamemask", "tempest", "braid" } -- who must wear full +5 gear before the endgame party goes
 -- all 8 heroes, in the order they get gear: endgame damage dealers, then the first party, then the tank and the healer
 A.EIGHT = { "tempest", "flamemask", "windspirit", "antimagic", "braid", "scientist", "golden", "watergod" }
+-- who gets the best gear first: Choe, then Rimuru, Unohana, Aqua, then the rest
+A.GEARORDER = { "flamemask", "tempest", "braid", "watergod", "windspirit", "antimagic", "scientist", "golden" }
 -- WHAT: true when every hero in `keys` is owned and wears 2 pieces of Legendary (r 4) or better.
 function A.gearFull(d, keys, minLv)
 	local Meta = A.req(A.Shared, "Meta")
@@ -2149,6 +2153,8 @@ function A.kaitunOnce()
 		S.crestHeroes = "Stone World Scientist,Golden Gangstar,Wind Spirit Mage,Anti-Magic Swordsman," .. table.concat(A.END, ",")
 		S.crestRarity, S.autoCrest = "Legendary", true
 	end
+	-- Kaitun keeps Taiyaki cooking and being eaten all the time
+	S.autoCook, S.autoEat, S.cookFoods, S.eatFood = true, true, "TAIYAKI", "TAIYAKI"
 	-- latch: once ready was reached it stays ready until the script is reloaded. The account data flickers (a field is missing for a
 	-- moment after a sync), and without this one bad read sent Kaitun back to Infinite and out of the raid it was running.
 	if ready then A.kaitunLatch = true end
@@ -2249,6 +2255,7 @@ function A.gearOnce()
 	local UI = A.req(A.Client, "UI")
 	local d = UI and UI.Data and UI.Data()
 	if not (Equip and Meta and d and type(d.gear) == "table" and type(d.team) == "table") then return end
+	if A.trade and A.trade.state then return end -- a trade is open: do not put the pieces being traded back on a hero
 	local items = {}
 	for id, g in pairs(d.gear) do
 		local df = Equip.Is(g) and Equip.Def(g.t)
@@ -2276,7 +2283,7 @@ function A.gearOnce()
 	-- Unowned heroes are skipped, so before the endgame heroes drop this is Yuno, Asta, Senku, Giorno like before.
 	-- Within the same rarity the damage dealers prefer damage stats (ATK / crit / special) and the tank (Unohana) prefers HP / defense.
 	local order, seen = {}, {}
-	for _, hero in ipairs(A.EIGHT) do order[#order + 1] = hero; seen[hero] = true end
+	for _, hero in ipairs(A.GEARORDER) do order[#order + 1] = hero; seen[hero] = true end
 	for _, hero in ipairs(d.team) do if not seen[hero] then order[#order + 1] = hero; seen[hero] = true end end
 	for _, hero in ipairs(order) do
 		if d.owned and d.owned[hero] == nil then continue end
@@ -2286,7 +2293,7 @@ function A.gearOnce()
 			local best, bestFit
 			for _, it in ipairs(items) do -- items are already in the game's bag order, so the first of equal rarity + fit wins
 				if not used[it.id] and not picked[it.name] then
-					local fit = isTank and (it.tank - it.dps) or (hero == "watergod" and 0 or (it.dps - it.tank))
+					local fit = isTank and (it.tank - it.dps) or ((hero == "watergod" or hero == "flamemask") and 0 or (it.dps - it.tank)) -- Choe takes the best piece, damage or armor
 					if not best or it.g.r > best.g.r or (it.g.r == best.g.r and fit > bestFit) then best, bestFit = it, fit end
 				end
 			end
@@ -2325,7 +2332,55 @@ function A.gearOnce()
 			end
 		end
 	end
-	if calls > 0 or ups > 0 then return "gear: equipped " .. calls .. ", upgraded " .. ups end
+	-- lock every Mythic piece so it stays in the bag (salvage and auto sell skip locked gear)
+	local locks = 0
+	if S.autoLockMythic then
+		A.lockBlocked = A.lockBlocked or {}
+		for id, g in pairs(d.gear) do
+			if g.r == Equip.MYTHIC and not g.lk and not A.lockBlocked[id] and locks < 6 then
+				local r = A.invoke("Gear", "lock", id, true)
+				locks += 1
+				if r and r.ok then g.lk = true else A.lockBlocked[id] = true end
+				task.wait(0.3)
+			end
+		end
+	end
+	-- auto reforge: only WORN pieces of Mythic or better (Mythic / Limited / Secret), until the roll reaches tier S. One piece per pass, the
+	-- Choe first (A.GEARORDER). The game's own "autoreforge" call does one reforge per call and keeps a better roll; it reports hit / out of ore.
+	local rolls = 0
+	if S.autoReforge and not d.smithPending and os.clock() >= (A.reforgeWait or 0) then
+		local target = Equip.GradeById("S")
+		local function atS(g)
+			local gr = Equip.Grade(g)
+			return gr == nil or gr.x or gr.id == "S" or Equip.GradeReached(gr, target)
+		end
+		local done = false
+		for _, hero in ipairs(order) do
+			if done then break end
+			if d.owned and d.owned[hero] == nil then continue end
+			for slot = 1, Meta.GearSlots do
+				local id = d.equip[hero] and d.equip[hero][slot]
+				local g = id and id ~= "" and d.gear[id]
+				if g and g.r >= Equip.MYTHIC and not atS(g) then
+					if (tonumber(d.ore) or 0) < (tonumber(Meta.ReforgeCostOf(g).ore) or 0) then A.reforgeWait = os.clock() + 120; done = true; break end
+					for _ = 1, 30 do
+						local r = A.invoke("Gear", "autoreforge", { id, "S" })
+						local ex = r and r.ok and r.extra
+						if not ex then A.reforgeWait = os.clock() + 30; break end
+						rolls += 1
+						if ex.hit then break end
+						if ex.out then A.reforgeWait = os.clock() + 120; break end
+						task.wait(0.25)
+					end
+					done = true
+					break
+				end
+			end
+		end
+	end
+	if calls > 0 or ups > 0 or locks > 0 or rolls > 0 then
+		return "gear: equipped " .. calls .. ", upgraded " .. ups .. (locks > 0 and (", locked " .. locks) or "") .. (rolls > 0 and (", reforged x" .. rolls) or "")
+	end
 end
 task.spawn(function()
 	task.wait(20)
@@ -2498,7 +2553,8 @@ function A.tradeSendOnce()
 	local cand = {} -- { category, key }
 	if S.tradeGear and type(d.gear) == "table" then
 		for id, g in pairs(d.gear) do
-			if (tonumber(g.r) or 0) >= Equip.LIMITED and Meta.GearTradeable(g) and not (g.lk or Meta.Wearer(d, id) or inTrade[id]) then cand[#cand + 1] = { "gear", id } end
+			-- Limited / Secret (never Mythic); a piece a hero is wearing is taken off right before it goes into the trade
+			if (tonumber(g.r) or 0) >= Equip.LIMITED and Meta.GearTradeable(g) and not (g.lk or inTrade[id]) then cand[#cand + 1] = { "gear", id } end
 		end
 	end
 	-- heroes: only the spare, never-used copies the game lists as "TRADEABLE" in the items tab (Secret hero stacks "sc_<hero>");
@@ -2538,6 +2594,14 @@ function A.tradeSendOnce()
 	local added = 0
 	for _, c in ipairs(cand) do
 		if added >= 8 or A.trade.full then break end
+		if c[1] == "gear" then
+			local from, fslot = Meta.Wearer(d, c[2])
+			if from then
+				A.invoke("Gear", "unequip", from, fslot)
+				if d.equip and d.equip[from] then d.equip[from][fslot] = "" end
+				task.wait(0.4)
+			end
+		end
 		local r = A.invoke("Trade", "add", c[1], c[2], c[3])
 		if r and r.ok then added += 1 else A.trade.full = true end -- refused (offer is full / not tradeable): stop adding
 		task.wait(0.3)
