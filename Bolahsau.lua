@@ -2,8 +2,8 @@
   auto retry / next, secret boss accept, claim rewards, redeem codes, webhook. UI comes from GUI_Template.lua. ]]
 
 -- version scheme: 2 digits (1.1) = public release, 3 digits (1.0.7) = private build
-local NAME, TITLE, VERSION = "NCL HUB APL", "NCL HUB", "v1.0.67"
--- (v1.0.67: endgame party, gear upgrade, Nightmare)
+local NAME, TITLE, VERSION = "NCL HUB APL", "NCL HUB", "v1.0.68"
+-- (v1.0.68: endgame gate needs +5 gear)
 local DIR = "NCL HUB/APL" -- config folder in the executor workspace
 local SCRIPT_URL = "https://raw.githubusercontent.com/jasson-py/bohahahahasd/main/Bolahsau.lua"
 local DISCORD_INVITE ="https://discord.gg/SuKX7Gc4B4"
@@ -2082,24 +2082,21 @@ A.ENDKEYS = { "flamemask", "tempest", "braid", "watergod" }
 -- all 8 heroes, in the order they get gear: endgame damage dealers, then the first party, then the tank and the healer
 A.EIGHT = { "tempest", "flamemask", "windspirit", "antimagic", "braid", "scientist", "golden", "watergod" }
 -- WHAT: true when every hero in `keys` is owned and wears 2 pieces of Legendary (r 4) or better.
-function A.gearFull(d, keys)
+function A.gearFull(d, keys, minLv)
 	local Meta = A.req(A.Shared, "Meta")
 	if not (Meta and type(d.gear) == "table" and type(d.equip) == "table") then return false end
 	for _, k in ipairs(keys) do
 		if d.owned[k] == nil then return false end
 		for slot = 1, Meta.GearSlots do
 			local g = d.gear[d.equip[k] and d.equip[k][slot] or ""]
-			if not (g and (tonumber(g.r) or 0) >= 4) then return false end
+			if not (g and (tonumber(g.r) or 0) >= 4 and (tonumber(g.l) or 0) >= (minLv or 0)) then return false end
 		end
 	end
 	return true
 end
--- WHAT: one raid create call. Nightmare (2) can be refused (locked): then the same boss is created on Normal so the run never stalls.
+-- WHAT: one raid create call, difficulty A.raidDiff (1 Normal, 2 Nightmare).
 function A.raidCreate()
-	local diff = tonumber(A.raidDiff) or 1
-	local r = A.invoke("Raid", "create", diff, S.raidBoss)
-	if diff > 1 and not (r and r.ok) then r = A.invoke("Raid", "create", 1, S.raidBoss) end
-	return r
+	return A.invoke("Raid", "create", tonumber(A.raidDiff) or 1, S.raidBoss)
 end
 function A.kaitunOnce()
 	local UI = A.req(A.Client, "UI")
@@ -2188,7 +2185,7 @@ function A.kaitunOnce()
 	-- endgame: all four endgame heroes owned, awakened, Legendary+ crest, and 2 Legendary+ gear pieces each -> that party goes to
 	-- Gun Devil on NIGHTMARE. Latched like the other gates.
 	if not A.kaitunEnd then
-		local ok = A.gearFull(d, A.ENDKEYS)
+		local ok = A.gearFull(d, A.ENDKEYS, 5) -- 2 Legendary+ pieces each, all +5
 		for _, k in ipairs(A.ENDKEYS) do
 			local cur = d.crests and d.crests[k] and Crests.Defs[d.crests[k]]
 			if d.owned[k] == nil or not (d.evo and d.evo[k]) or not (cur and cur.r >= legend) then ok = false end
