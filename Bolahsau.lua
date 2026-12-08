@@ -2,8 +2,8 @@
   auto retry / next, secret boss accept, claim rewards, redeem codes, webhook. UI comes from GUI_Template.lua. ]]
 
 -- version scheme: 2 digits (1.1) = public release, 3 digits (1.0.7) = private build
-local NAME, TITLE, VERSION = "NCL HUB APL", "NCL HUB", "v1.0.73"
--- (v1.0.73: saved raw webhook replaced by relay)
+local NAME, TITLE, VERSION = "NCL HUB APL", "NCL HUB", "v1.0.74"
+-- (v1.0.74: auto trade on by default)
 local DIR = "NCL HUB/APL" -- config folder in the executor workspace
 local SCRIPT_URL = "https://raw.githubusercontent.com/jasson-py/bohahahahasd/main/Bolahsau.lua"
 local DISCORD_INVITE ="https://discord.gg/SuKX7Gc4B4"
@@ -66,9 +66,11 @@ if S.kaitun and S.mode == "Raid" then S.mode = "Infinite" end
 S.running = false
 S.autoSummon = false -- spends gems, so it never resumes by itself after a reload; turn it on by hand
 S.autoCrest = false -- spends crest tokens, same rule
-S.autoTrade = false
+S.autoTrade = true -- on by default; only sends Limited/Secret gear, picked heroes and Beast Eggs, and only to the receiver below
 if S.tradeTo == "" then S.tradeTo = "Spinystt" end -- default receiver / trusted sender
 if S.tradeFrom == "" then S.tradeFrom = "Spinystt" end -- moves items to another account, same rule
+-- the receiver account itself must accept, not send to itself
+if tostring(S.tradeTo):lower() == player.Name:lower() then S.tradeRole = "Receive" end
 if S.banner ~= "Standard" then S.banner = "Limited: Clover Rivals" end -- older configs stored a banner id; only these two banners exist in the menu now
 S.tier = ({ Normal = "Normal", Gold = "Gold", Diamond = "Diamond" })[S.tier] or "Normal"
 local function shownName() return S.censor and "NCL HUB" or player.Name end -- the account name is hidden in the UI when Censor is on
