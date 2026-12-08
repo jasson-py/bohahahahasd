@@ -2,8 +2,8 @@
   auto retry / next, secret boss accept, claim rewards, redeem codes, webhook. UI comes from GUI_Template.lua. ]]
 
 -- version scheme: 2 digits (1.1) = public release, 3 digits (1.0.7) = private build
-local NAME, TITLE, VERSION = "NCL HUB APL", "NCL HUB", "v1.0.77"
--- (v1.0.77: trade only never-used heroes)
+local NAME, TITLE, VERSION = "NCL HUB APL", "NCL HUB", "v1.0.78"
+-- (v1.0.78: trade: unused hero stacks + mythic token)
 local DIR = "NCL HUB/APL" -- config folder in the executor workspace
 local SCRIPT_URL = "https://raw.githubusercontent.com/jasson-py/bohahahahasd/main/Bolahsau.lua"
 local DISCORD_INVITE ="https://discord.gg/SuKX7Gc4B4"
@@ -973,7 +973,7 @@ do
 	MakeInput("Receiver name (Send role)", "tradeTo", c)
 	MakeInput("Accept trades from (Receive role, names split by commas; blank = accept everyone)", "tradeFrom", c)
 	MakeToggle("Send gear (tradeable, not worn, not locked)", "tradeGear", c)
-	MakeMultiDropdown("Send these heroes (none picked = every tradeable hero that was never used)", "tradeHeroes", A.opt.heroPick, c)
+	MakeMultiDropdown("Send these hero copies (none picked = every unused TRADEABLE copy)", "tradeHeroes", A.opt.heroPick, c)
 end
 do
 	local c = Card(F.teamPage, "Auto Gear", "Keeps the best gear on your party (2 slots each): Yuno gets the best items, then Asta, then the other heroes. Gear worn by someone else gets moved over.")
@@ -2497,30 +2497,25 @@ function A.tradeSendOnce()
 			if (tonumber(g.r) or 0) >= Equip.LIMITED and Meta.GearTradeable(g) and not (g.lk or Meta.Wearer(d, id) or inTrade[id]) then cand[#cand + 1] = { "gear", id } end
 		end
 	end
-	local inTeam = {}
-	for _, k in ipairs(d.team or {}) do inTeam[k] = true end
-	-- heroes: the ones picked in the menu, or EVERY tradeable hero when none is picked, except the party and the heroes the endgame still needs
-	local keep = {}
-	for _, k in ipairs(A.EIGHT) do keep[k] = true end
+	-- heroes: only the spare, never-used copies the game lists as "TRADEABLE" in the items tab (Secret hero stacks "sc_<hero>");
+	-- the heroes picked in the menu, or every such stack when none is picked
 	local picked = {}
 	for nm in tostring(S.tradeHeroes):gmatch("[^,]+") do
 		local k = A.heroKey[nm]
 		if k then picked[k] = true end
 	end
 	local anyPicked = next(picked) ~= nil
-	-- only a hero that was never used can go: no level, kills, evolve, crest, bond or gear on it
-	local function used(k)
-		if (tonumber(d.lv and d.lv[k]) or 1) > 1 or (tonumber(d.kills and d.kills[k]) or 0) > 0 or (tonumber(d.bond and d.bond[k]) or 0) > 0 then return true end
-		if (d.evo and d.evo[k]) or (d.crests and d.crests[k]) then return true end
-		local e = d.equip and d.equip[k]
-		return type(e) == "table" and (e[1] or e[2]) and true or false
+	for _, stk in ipairs(Pets.Stacks) do
+		if stk.char and not stk.bound and (not anyPicked or picked[stk.char]) then
+			local n = (tonumber(Pets.Eggs(d, stk.key)) or 0) - (inTrade["e:" .. stk.key] or 0)
+			if n > 0 then cand[#cand + 1] = { "egg", stk.key, n } end
+		end
 	end
-	for k in pairs(d.owned) do
-		if (anyPicked and picked[k] or (not anyPicked and not keep[k])) and not used(k) and not inTeam[k] and not inTrade["c:" .. k] and A.Defs.CharTradeable(k) then cand[#cand + 1] = { "char", k } end
+	-- Beast Egg (the plain Pet Egg is never sent) and Mythic Tokens: the whole stack goes in one add
+	for _, key in ipairs({ "beast", "mtoken" }) do
+		local n = (tonumber(Pets.Eggs(d, key)) or 0) - (inTrade["e:" .. key] or 0)
+		if n > 0 then cand[#cand + 1] = { "egg", key, n } end
 	end
-	-- best egg = Beast Egg (the plain Pet Egg is never sent); the whole stack goes in one add
-	local beast = (tonumber(Pets.Eggs(d, "beast")) or 0) - (inTrade["e:beast"] or 0)
-	if beast > 0 then cand[#cand + 1] = { "egg", "beast", beast } end
 	-- nothing worth sending (no picked hero, no Limited/Secret gear, no Beast Egg): no trade request at all
 	if not st then
 		if #cand == 0 then return 10 end
