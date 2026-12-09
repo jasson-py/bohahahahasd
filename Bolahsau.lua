@@ -2,7 +2,7 @@
   auto retry / next, secret boss accept, claim rewards, redeem codes, webhook. UI comes from GUI_Template.lua. ]]
 
 -- version scheme: 2 digits (1.1) = public release, 3 digits (1.0.7) = private build
-local NAME, TITLE, VERSION = "NCL HUB APL", "NCL HUB", "v1.0.91"
+local NAME, TITLE, VERSION = "NCL HUB APL", "NCL HUB", "v1.0.92"
 -- (v1.0.91: seller spams when the auction house is full)
 local DIR = "NCL HUB/APL" -- config folder in the executor workspace
 local SCRIPT_URL = "https://raw.githubusercontent.com/jasson-py/bohahahahasd/main/Bolahsau.lua"
@@ -2795,7 +2795,7 @@ function A.ahBuyOnce()
 	if (tonumber(d.level) or 1) < (tonumber(Auction.MinLevel) or 50) then return 300, "auction: needs level 50" end
 	local q, seller, max = tostring(S.ahBuyName), tostring(S.ahBuySeller):lower():gsub("^%s+", ""):gsub("%s+$", ""), math.floor(tonumber(S.ahBuyMax) or 0)
 	if q:match("%S") == nil or seller == "" or max <= 0 then return 120, "auction buy: type the seller username, item name and max price" end
-	local best
+	local best, seen
 	-- the search box only matches item names, not sellers: newest listings first (a fresh listing is on page 1), then walk every page
 	-- (10 rows each, max 15 pages) until the seller's row shows up
 	for page = 1, 15 do
@@ -2806,6 +2806,7 @@ function A.ahBuyOnce()
 		end
 		for _, row in ipairs(r.list or {}) do
 			local bo = tonumber(row.bo)
+			if not row.mine and A.sellerIs(seller, row.n) then seen = bo or true end -- seller's row exists (for the status text)
 			if not row.mine and Auction.CanBuyNow(row) and bo and bo <= max and (tonumber(d.gems) or 0) >= bo
 				and A.sellerIs(seller, row.n) and (not best or bo < best.bo) then
 				best = { id = row.id, bo = bo, by = tostring(row.n or "?"), name = type(row.g) == "table" and A.ahName(Auction, row.g) or "?" }
@@ -2814,7 +2815,10 @@ function A.ahBuyOnce()
 		if best or page >= (tonumber(r.pages) or 1) then break end
 		task.wait(0.5)
 	end
-	if not best then return 6 end -- nothing listed yet: look again soon (the scan itself takes a few seconds)
+	if not best then -- nothing to buy: look again soon (the scan itself takes a few seconds), and say why
+		if seen then return 6, "auction buy: " .. seller .. " listing found but not buyable (gems " .. (tonumber(d.gems) or 0) .. ", price " .. tostring(seen) .. ")" end
+		return 6, "auction buy: no " .. seller .. " listing yet"
+	end
 	local r = A.invoke("Auction", "buynow", best.id, best.bo)
 	if r and r.ok and r.won then
 		pcall(A.ahClaim)
