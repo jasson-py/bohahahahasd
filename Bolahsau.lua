@@ -2,7 +2,7 @@
   auto retry / next, secret boss accept, claim rewards, redeem codes, webhook. UI comes from GUI_Template.lua. ]]
 
 -- version scheme: 2 digits (1.1) = public release, 3 digits (1.0.7) = private build
-local NAME, TITLE, VERSION = "NCL HUB APL", "NCL HUB", "v1.0.92"
+local NAME, TITLE, VERSION = "NCL HUB APL", "NCL HUB", "v1.0.93"
 -- (v1.0.91: seller spams when the auction house is full)
 local DIR = "NCL HUB/APL" -- config folder in the executor workspace
 local SCRIPT_URL = "https://raw.githubusercontent.com/jasson-py/bohahahahasd/main/Bolahsau.lua"
@@ -2836,12 +2836,14 @@ task.spawn(function()
 			if not ok then msg, w = "auction error: " .. tostring(w), 60 end
 			sellAt = os.clock() + (w or 60)
 			if msg then status = msg end
+			if msg and msg ~= A.ahLast then A.ahLast = msg; print("[NCL auction] " .. msg) end -- console log, status gets overwritten by other features
 		end
 		if S.autoAuction and S.ahRole == "Buyer" and now >= buyAt then
 			local ok, w, msg = pcall(A.ahBuyOnce)
 			if not ok then msg, w = "auction error: " .. tostring(w), 60 end
 			buyAt = os.clock() + (w or 8)
 			if msg then status = msg end
+			if msg and msg ~= A.ahLast then A.ahLast = msg; print("[NCL auction] " .. msg) end -- console log, status gets overwritten by other features
 		end
 		if S.autoAuction and now >= claimAt then
 			claimAt = os.clock() + 120
